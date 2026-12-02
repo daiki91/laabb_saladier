@@ -131,6 +131,7 @@ npm run dev
 
 Ouvre **http://localhost:5173**. Pour jouer avec des téléphones sur le même Wi-Fi, ouvre
 `http://<adresse-IP-de-ton-PC>:5173` (Vite l'affiche dans le terminal, ligne « Network »).
+Les écrans, menus, formulaires et commandes de jeu s'adaptent aux petits écrans et aux interactions tactiles.
 
 Sans `DATABASE_URL`, le jeu fonctionne quand même, mais l'historique des binômes n'est pas conservé.
 Sans `NEON_AUTH_BASE_URL`, la création de salon ne demande pas de compte ; sans `AWS_*`, pas de récap.
