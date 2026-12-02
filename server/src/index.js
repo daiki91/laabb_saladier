@@ -15,6 +15,9 @@ const { loadPairHistory, rooms } = await import('./game.js');
 const { setupSockets } = await import('./sockets.js');
 const storage = await import('./storage.js');
 const auth = await import('./auth.js');
+const monitoring = await import('./monitoring.js');
+const matches = await import('./matches.js');
+const { assassinRooms, werewolfRooms } = await import('./registry.js');
 
 const PORT = Number(process.env.PORT) || 3001;
 const app = express();
@@ -29,13 +32,18 @@ app.get('/api/health', async (_req, res) => {
       database = `erreur : ${err.message}`;
     }
   }
-  res.json({ ok: true, database, storage: storage.enabled ? storage.bucket : false, auth: auth.enabled, rooms: rooms.size });
+  res.json({ ok: true, database, storage: storage.enabled ? storage.bucket : false, auth: auth.enabled, rooms: rooms.size, assassinRooms: assassinRooms.size, werewolfRooms: werewolfRooms.size });
 });
 
 // Configuration publique pour le navigateur (adresse de Neon Auth)
 app.get('/api/config', (_req, res) => {
   res.json({ authUrl: auth.publicUrl });
 });
+
+// Monitoring des parties + banque de mots déjà utilisés
+app.use('/api', monitoring.router);
+// Historique commun COMLAAB, classements, profils
+app.use('/api', matches.router);
 
 // Récapitulatif d'une partie terminée : lien signé vers Neon Object Storage
 app.get('/api/games/:id/recap', async (req, res) => {
@@ -104,5 +112,5 @@ console.log(auth.enabled ? `[auth] Neon Auth actif : ${auth.publicUrl}` : '[auth
 setupSockets(io);
 
 server.listen(PORT, () => {
-  console.log(`[serveur] Laabb Saladier sur http://localhost:${PORT}`);
+  console.log(`[serveur] COMLAAB sur http://localhost:${PORT}`);
 });

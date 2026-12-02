@@ -31,16 +31,9 @@ function shuffle(arr) {
   return a;
 }
 
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sans 0/O, 1/I
-export const rooms = new Map(); // code -> Room
-
-function newCode() {
-  let code;
-  do {
-    code = Array.from({ length: 5 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
-  } while (rooms.has(code));
-  return code;
-}
+export { saladierRooms as rooms } from './registry.js';
+import { saladierRooms as rooms, newCode } from './registry.js';
+import { recordMatch } from './matches.js';
 
 /* ------------------------------------------------------------------ */
 /* Historique des binômes (mémoire + Neon)                             */
@@ -133,6 +126,7 @@ const LIMITS = {
 export class Room {
   constructor({ name, adminName, roundSeconds, adminUser = null }) {
     this.adminUser = adminUser; // compte Neon Auth de l'admin (id, email)
+    this.kind = 'saladier';
     this.code = newCode();
     this.name = clean(name).slice(0, 40) || 'Partie de Saladier';
     this.settings = { roundSeconds: 60, pointsPerWord: 1, maxCycles: 0 };
@@ -393,6 +387,7 @@ export class Room {
       this.gameId,
       this.settings.roundSeconds,
     ]);
+    this.startedAt = new Date();
     this.turnIndex = 0;
     this.turnCount = 0;
     this.stage = 1;
@@ -615,6 +610,45 @@ export class Room {
     }
     db.write(`UPDATE games SET status = 'finished', finished_at = now() WHERE id = $1`, [this.gameId]);
     this.#uploadRecap();
+    this.#recordMatch(best);
+  }
+
+  /** Historique commun COMLAAB : la partie et le classement de chaque participant. */
+  #recordMatch(best) {
+    const sorted = [...this.teams].sort((a, b) => b.score - a.score);
+    const rankOf = (score) => 1 + new Set(sorted.filter((t) => t.score > score).map((t) => t.score)).size;
+    const winners = sorted.filter((t) => best > 0 && t.score === best);
+    recordMatch({
+      id: this.gameId,
+      game: 'saladier',
+      roomCode: this.code,
+      roomName: this.name,
+      adminName: this.members.get(this.adminKey)?.name,
+      adminUserId: this.adminUser?.id ?? null,
+      startedAt: this.startedAt,
+      winnerLabel: winners.map((t) => this.teamLabel(t)).join(' · ') || null,
+      details: {
+        stages: this.stage,
+        reason: this.finishReason,
+        teams: sorted.map((t) => ({ label: t.label, members: t.members.map((k) => this.members.get(k)?.name ?? k), score: t.score, stageScores: t.stageScores })),
+      },
+      players: sorted.flatMap((t) =>
+        t.members.map((k) => {
+          const m = this.members.get(k);
+          return {
+            key: k,
+            name: m?.name ?? k,
+            team: this.teamLabel(t),
+            role: null,
+            rank: rankOf(t.score),
+            result: best > 0 ? (t.score === best ? 'win' : 'loss') : 'none',
+            points: t.score,
+            alive: null,
+            stats: { motsFaitDeviner: m?.stats.given ?? 0, motsDevines: m?.stats.guessed ?? 0, manche1: t.stageScores[0], manche2: t.stageScores[1] },
+          };
+        }),
+      ),
+    });
   }
 
   /** Récapitulatif complet de la partie, déposé dans Neon Object Storage. */

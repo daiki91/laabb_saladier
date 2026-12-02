@@ -1,0 +1,170 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { getJson } from '../api';
+import { useAdminAuth } from '../auth';
+import Shell from '../components/Shell';
+import { getPseudo, savePseudo } from '../socket';
+import { AdminLogin } from './SaladierHome';
+import { GAME_INFO, fmtDay, type GameKey } from './shared';
+
+interface Profile {
+  database: boolean;
+  key: string;
+  name: string;
+  total: { played: number; wins: number; losses: number; points: number; winRate: number };
+  byGame: { game: GameKey; played: number; wins: number; losses: number; points: number }[];
+  recent: { id: string; label: string; game: GameKey; roomName: string; finishedAt: string; team: string | null; role: string | null; rank: number | null; result: string; points: number }[];
+  partners: { name: string; times: number }[];
+}
+
+export default function ProfilePage() {
+  const [params, setParams] = useSearchParams();
+  const name = params.get('name') || getPseudo();
+  const [input, setInput] = useState(name);
+  const [p, setP] = useState<Profile | null>(null);
+  const auth = useAdminAuth();
+
+  useEffect(() => {
+    setInput(name);
+    if (!name) return setP(null);
+    getJson<Profile>(`/api/players/${encodeURIComponent(name)}`)
+      .then(setP)
+      .catch(() => setP(null));
+  }, [name]);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    savePseudo(input);
+    setParams({ name: input.trim() });
+  };
+
+  const isMe = name && name.toLowerCase() === getPseudo().toLowerCase();
+
+  return (
+    <Shell>
+      <div className="page-head">
+        <div>
+          <h1>Profil</h1>
+          <p className="muted">Tes résultats sur tous les jeux COMLAAB, retrouvés grâce à ton pseudo.</p>
+        </div>
+        <form className="inline-form" onSubmit={submit}>
+          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Pseudo d’un joueur" maxLength={24} required />
+          <button className="btn primary">Voir</button>
+        </form>
+      </div>
+
+      {!name && (
+        <div className="card">
+          <p>Indique ton pseudo (celui que tu utilises dans les parties) pour voir tes statistiques.</p>
+        </div>
+      )}
+
+      {p && (
+        <>
+          <section className="profile-head card">
+            <div className="avatar" aria-hidden>
+              {p.name.slice(0, 1).toUpperCase()}
+            </div>
+            <div className="grow">
+              <h2>{p.name}</h2>
+              <p className="muted small">{isMe ? 'C’est toi !' : 'Joueur COMLAAB'}</p>
+            </div>
+            <Link className="btn light" to={`/historique?player=${encodeURIComponent(p.name)}`}>
+              Ses parties
+            </Link>
+          </section>
+          <div className="kpis">
+            <div className="kpi">
+              <b>{p.total.played}</b>
+              <span>Parties jouées</span>
+            </div>
+            <div className="kpi">
+              <b>{p.total.wins}</b>
+              <span>Victoires</span>
+            </div>
+            <div className="kpi">
+              <b>{p.total.losses}</b>
+              <span>Défaites</span>
+            </div>
+            <div className="kpi live">
+              <b>{p.total.winRate}%</b>
+              <span>Taux de victoire</span>
+            </div>
+            <div className="kpi">
+              <b>{p.total.points}</b>
+              <span>Points</span>
+            </div>
+          </div>
+          <div className="grid-2">
+            <section className="card">
+              <h3>Par jeu</h3>
+              {p.byGame.length === 0 && <p className="muted small">Aucune partie terminée.</p>}
+              {p.byGame.map((g) => (
+                <div key={g.game} className="per-game">
+                  <span className="mini-icon">{GAME_INFO[g.game].icon}</span>
+                  <strong className="grow">{GAME_INFO[g.game].name}</strong>
+                  <span className="small muted">
+                    {g.played} parties · {g.wins} V · {g.losses} D
+                  </span>
+                  <b>{g.points} pts</b>
+                </div>
+              ))}
+              {p.partners.length > 0 && (
+                <>
+                  <h3 className="mt">Partenaires de binôme (Saladier)</h3>
+                  <div className="word-tags">
+                    {p.partners.map((x) => (
+                      <Link key={x.name} className="tag" to={`/profil?name=${encodeURIComponent(x.name)}`}>
+                        {x.name}
+                        <small>×{x.times}</small>
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              )}
+            </section>
+            <section className="card">
+              <h3>Dernières parties</h3>
+              {p.recent.length === 0 && <p className="muted small">Aucune partie.</p>}
+              <ul className="mini-list">
+                {p.recent.map((r) => (
+                  <li key={r.id}>
+                    <Link to={`/historique?match=${r.id}`}>
+                      <span className="mini-icon">{GAME_INFO[r.game].icon}</span>
+                      <span className="grow">
+                        <strong>Partie #{r.label}</strong>
+                        <small className="muted">
+                          {fmtDay(r.finishedAt)} · {r.roomName}
+                          {r.role ? ` · ${r.role === 'assassin' ? 'Assassin' : 'Civil'}` : ''}
+                        </small>
+                      </span>
+                      <span className={r.result === 'win' ? 'ok' : 'muted small'}>
+                        {r.result === 'win' ? '🏆' : r.rank ? `#${r.rank}` : '—'} · {r.points} pts
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+        </>
+      )}
+
+      {auth.enabled && (
+        <section className="card account">
+          <h3>Compte administrateur</h3>
+          {auth.user ? (
+            <p>
+              Connecté : <strong>{auth.user.email}</strong> — tu peux créer des salons Saladier et Assassin.{' '}
+              <button className="link-btn" onClick={() => auth.signOut()}>
+                Se déconnecter
+              </button>
+            </p>
+          ) : (
+            <AdminLogin auth={auth} title="Connexion administrateur" subtitle="Un compte est nécessaire pour créer des salons. Les joueurs n'en ont pas besoin." />
+          )}
+        </section>
+      )}
+    </Shell>
+  );
+}

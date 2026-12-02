@@ -1,4 +1,55 @@
-# 🥗 Laabb Saladier — le jeu des binômes
+# COMLAAB — plateforme de jeux multijoueurs
+
+Trois jeux en temps réel (**Saladier**, **Assassin** et **Loup-Garou**), une navigation commune (Accueil · Jeux · Historique ·
+Classement · Profil), un historique de toutes les parties avec le classement de chaque partie, et des
+classements général / par jeu / entre amis. Logo : `images/logo_comlaab.PNG` (déclinaisons dans
+`client/public/brand/`). Publicité de l'incubateur : https://comlaab-contact.vercel.app
+
+| Page | Adresse |
+| --- | --- |
+| Accueil (rejoindre une partie avec un seul code, derniers résultats, top joueurs) | `/` |
+| Jeux | `/jeux` |
+| Saladier : créer / rejoindre | `/saladier` → salon `/r/CODE` |
+| Assassin : créer / rejoindre | `/assassin` → salon `/a/CODE` |
+| Loup-Garou : créer / rejoindre | `/loupgarou` → salon `/l/CODE` |
+| Historique des parties (classement de chaque partie) | `/historique` |
+| Classement général, par jeu, entre amis | `/classement` |
+| Profil d'un joueur (par pseudo) | `/profil` |
+
+## Assassin
+
+- L'admin crée le salon (compte Neon Auth si activé), choisit 1 à 3 assassins, les durées (manche, discussion,
+  vote) et si le rôle d'un éliminé par le vote est révélé. Il faut au moins 2 × assassins + 1 joueurs.
+- Rôles tirés au hasard **côté serveur** : chaque téléphone ne reçoit que son propre rôle ; un assassin voit ses
+  complices ; l'admin ne reçoit jamais aucun rôle (seulement les effectifs par camp, mis à jour quand il valide le
+  recensement et après chaque vote).
+- Déroulement : rôles → élimination secrète (chrono) → recensement des morts par l'admin → discussion (chrono)
+  → vote des vivants (chrono, fermeture automatique quand tout le monde a voté ; égalité = personne)
+  → verdict → manche suivante. Les morts deviennent spectateurs et ne votent plus.
+- Victoire des civils quand il n'y a plus d'assassin ; victoire des assassins dès qu'ils sont au moins aussi
+  nombreux que les civils. Points : 5 pour le camp gagnant, +2 pour les survivants.
+
+## Loup-Garou (inspiré des Loups-Garous de Thiercelieux)
+
+- Rôles : Loup-Garou (1 à 4), Simple Villageois, et au choix du meneur : Voyante, Sorcière, Cupidon, Petite Fille.
+  Moteur extensible : un nouveau rôle = une fiche dans `ROLES` (+ une étape dans `NIGHT_STEPS`) de `server/src/werewolf.js`.
+- **Nuit automatique, étape par étape** (Cupidon la 1re nuit → Loups → Voyante → Sorcière) : l'écran passe en mode nuit,
+  seuls les rôles réveillés agissent sur leur téléphone. Quand un rôle est mort, son étape est jouée « à vide » avec une
+  durée réaliste pour ne rien trahir. La Petite Fille peut espionner la tanière (messages sans les noms) avec 25 % de
+  risque d'être repérée.
+- **Jour** : annonce des morts (cause nocturne jamais précisée), débat chronométré, vote public des vivants
+  (égalité = personne), verdict. Amoureux : si l'un meurt, l'autre meurt de chagrin.
+- **Chat par phase** : place du village (le jour, vivants + meneur), tanière (la nuit, loups vivants),
+  cimetière (morts et spectateurs).
+- **Meneur (admin)** : compose la partie, règle les chronomètres et la révélation des rôles (à la mort ou en fin de
+  partie), fait tomber la nuit, ouvre/clôt le vote, recense un mort manuellement, termine la partie — sans jamais voir
+  un rôle ni une action de nuit.
+- Victoire du village quand tous les loups sont morts ; des loups quand ils sont au moins aussi nombreux que les autres
+  survivants. Points : 5 pour le camp gagnant, +2 pour les survivants.
+
+---
+
+# 🥗 Saladier — le jeu des binômes
 
 Jeu de soirée multijoueur en temps réel : chacun glisse 3 mots dans le saladier, le jeu forme les binômes,
 l'un fait deviner, l'autre devine, contre la montre.
@@ -37,6 +88,8 @@ Les autres joueurs voient en direct : l'équipe en jeu, le chrono, **quels mots 
 | Accueil | `/` | Créer / rejoindre un salon |
 | Salon | `/r/CODE` | Vue adaptée au rôle : admin, joueur actif, spectateur |
 | Écran partagé | `/r/CODE/ecran` | À projeter sur une télé : chrono géant, classement (aucun mot secret) |
+| Monitoring | `/monitoring` | Toutes les parties (en cours, terminées, interrompues) : gagnants, équipes, mots, passages, récap |
+| Banque de mots | `/mots` | Tous les mots déjà joués, avec un tirage au sort pour donner des idées aux joueurs |
 | Historique | `/historique` | Binômes déjà formés, statistiques des joueurs |
 
 **Raccourcis admin pendant le chrono :** `Entrée` = trouvé · `P` = passer.
@@ -142,6 +195,15 @@ client/
 - Valider / passer / lancer le chrono sont réservés à l'admin, vérifiés côté serveur.
 - Le chrono est calculé par le serveur ; une validation après la fin du temps est refusée.
 - Reconnexion automatique : chaque joueur garde un jeton dans son navigateur et retrouve sa place.
+
+### Monitoring et banque de mots
+
+- Le monitoring liste chaque partie avec son statut (en cours, terminée, interrompue), les équipes et les scores,
+  et le détail : mots proposés (et qui les a trouvés, par manche), passages, participants. Rafraîchi toutes les 15 s.
+  Quand Neon Auth est actif, il est réservé aux comptes admin.
+- La banque de mots est publique : on la retrouve aussi dans le formulaire des 3 mots (« 💡 Besoin d'idées ? »).
+- **Les mots d'une partie en cours ne sortent jamais du serveur** : ils n'apparaissent dans le monitoring et dans
+  la banque qu'une fois la partie terminée (ou abandonnée).
 
 ### Identité des joueurs
 

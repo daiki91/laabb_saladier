@@ -103,3 +103,128 @@ ALTER TABLE rounds        ADD COLUMN IF NOT EXISTS stage INT NOT NULL DEFAULT 1;
 ALTER TABLE word_attempts ADD COLUMN IF NOT EXISTS stage INT NOT NULL DEFAULT 1;
 ALTER TABLE words         ADD COLUMN IF NOT EXISTS found_by_team_mime TEXT;
 ALTER TABLE words         ADD COLUMN IF NOT EXISTS found_mime_at TIMESTAMPTZ;
+
+-- =====================================================================
+-- Plateforme COMLAAB : historique commun de tous les jeux + classements
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS matches (
+  id               TEXT PRIMARY KEY,
+  number           SERIAL UNIQUE,              -- affiché « COM-024 »
+  game             TEXT NOT NULL,              -- saladier | assassin
+  room_code        TEXT,
+  room_name        TEXT,
+  admin_name       TEXT,
+  admin_user_id    TEXT,
+  started_at       TIMESTAMPTZ,
+  finished_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  duration_seconds INT,
+  status           TEXT NOT NULL DEFAULT 'finished', -- finished | aborted
+  winner_label     TEXT,
+  details          JSONB
+);
+CREATE INDEX IF NOT EXISTS matches_finished_idx ON matches (finished_at DESC);
+CREATE INDEX IF NOT EXISTS matches_game_idx ON matches (game);
+
+-- Résultat individuel de chaque participant (classement de la partie)
+CREATE TABLE IF NOT EXISTS match_players (
+  match_id     TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  name_key     TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  team         TEXT,          -- binôme (Saladier) ou camp (Assassin)
+  role         TEXT,          -- civil | assassin (révélé en fin de partie)
+  rank         INT,
+  result       TEXT NOT NULL, -- win | loss | none
+  points       INT NOT NULL DEFAULT 0,
+  alive        BOOLEAN,
+  stats        JSONB,
+  PRIMARY KEY (match_id, name_key)
+);
+CREATE INDEX IF NOT EXISTS match_players_name_idx ON match_players (name_key);
+
+-- Assassin : rôles secrets, éliminations, votes (jamais exposés pendant la partie)
+CREATE TABLE IF NOT EXISTS assassin_roles (
+  game_id   TEXT NOT NULL,
+  name_key  TEXT NOT NULL,
+  role      TEXT NOT NULL,
+  PRIMARY KEY (game_id, name_key)
+);
+CREATE TABLE IF NOT EXISTS assassin_eliminations (
+  id        BIGSERIAL PRIMARY KEY,
+  game_id   TEXT NOT NULL,
+  round     INT NOT NULL,
+  name_key  TEXT NOT NULL,
+  cause     TEXT NOT NULL,   -- kill (recensé par l'admin) | vote
+  at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS assassin_votes (
+  id         BIGSERIAL PRIMARY KEY,
+  game_id    TEXT NOT NULL,
+  round      INT NOT NULL,
+  voter_key  TEXT NOT NULL,
+  target_key TEXT NOT NULL,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Rattrapage : les parties de Saladier terminées avant l'historique commun
+INSERT INTO matches (id, game, room_code, room_name, admin_name, admin_user_id, started_at, finished_at, duration_seconds, details)
+SELECT g.id, 'saladier', g.room_code, g.name, g.admin_name, g.admin_user_id, g.started_at, g.finished_at,
+       EXTRACT(EPOCH FROM (g.finished_at - g.started_at))::int, jsonb_build_object('stages', g.stage)
+  FROM games g
+ WHERE g.status = 'finished' AND g.finished_at IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.id = g.id)
+ ORDER BY g.finished_at;
+
+INSERT INTO match_players (match_id, name_key, display_name, team, rank, result, points)
+SELECT t.game_id, tm.name_key, COALESCE(gm.display_name, tm.name_key),
+       'Équipe ' || lpad((t.position + 1)::text, 2, '0'),
+       dense_rank() OVER (PARTITION BY t.game_id ORDER BY t.score DESC),
+       CASE WHEN t.score > 0 AND t.score = max(t.score) OVER (PARTITION BY t.game_id) THEN 'win' ELSE 'loss' END,
+       t.score
+  FROM teams t
+  JOIN team_members tm ON tm.team_id = t.id
+  LEFT JOIN game_members gm ON gm.game_id = t.game_id AND gm.name_key = tm.name_key
+ WHERE EXISTS (SELECT 1 FROM matches m WHERE m.id = t.game_id AND m.game = 'saladier')
+   AND NOT EXISTS (SELECT 1 FROM match_players mp WHERE mp.match_id = t.game_id)
+ON CONFLICT DO NOTHING;
+
+UPDATE matches m SET winner_label = w.label
+  FROM (SELECT match_id, string_agg(display_name, ' + ' ORDER BY display_name) AS label
+          FROM match_players WHERE result = 'win' GROUP BY match_id) w
+ WHERE w.match_id = m.id AND m.winner_label IS NULL AND m.game = 'saladier';
+
+-- Tables communes aux jeux à rôles secrets (Loup-Garou, et les prochains)
+CREATE TABLE IF NOT EXISTS game_roles (
+  game      TEXT NOT NULL,
+  game_id   TEXT NOT NULL,
+  name_key  TEXT NOT NULL,
+  role      TEXT NOT NULL,
+  PRIMARY KEY (game_id, name_key)
+);
+CREATE TABLE IF NOT EXISTS game_eliminations (
+  id        BIGSERIAL PRIMARY KEY,
+  game      TEXT NOT NULL,
+  game_id   TEXT NOT NULL,
+  round     INT NOT NULL,
+  name_key  TEXT NOT NULL,
+  cause     TEXT NOT NULL,
+  at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS game_votes (
+  id         BIGSERIAL PRIMARY KEY,
+  game       TEXT NOT NULL,
+  game_id    TEXT NOT NULL,
+  round      INT NOT NULL,
+  voter_key  TEXT NOT NULL,
+  target_key TEXT NOT NULL,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS game_events (
+  id         BIGSERIAL PRIMARY KEY,
+  game       TEXT NOT NULL,
+  game_id    TEXT NOT NULL,
+  round      INT NOT NULL,
+  type       TEXT NOT NULL,
+  actor_key  TEXT,
+  target_key TEXT,
+  at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);

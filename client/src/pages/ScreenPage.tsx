@@ -25,7 +25,7 @@ export default function ScreenPage() {
   return (
     <div className="screen">
       <header>
-        <div className="brand">🥗 Laabb Saladier</div>
+        <div className="brand"><img src="/brand/lockup_white.png" alt="COMLAAB" height={30} /> <span className="screen-game">Saladier</span></div>
         <div className="screen-name">{s.name}</div>
         <div className="screen-code">
           Code <b>{s.code}</b>

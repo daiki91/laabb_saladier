@@ -1,12 +1,137 @@
 import { Room, rooms, GameError } from './game.js';
+import { AssassinRoom } from './assassin.js';
+import { WerewolfRoom } from './werewolf.js';
+import { assassinRooms, werewolfRooms, gameOfCode, cleanCode } from './registry.js';
 import * as auth from './auth.js';
 
-/** Envoie à chaque appareil la vue qui correspond à son rôle. */
+/** Envoie à chaque appareil la vue qui correspond à son rôle (jamais un état commun avec des secrets). */
 export function broadcast(room) {
   const base = room.publicView();
+  const event = room.kind === 'saladier' ? 'state' : `${room.kind}:state`;
   for (const socket of room.sockets) {
-    socket.emit('state', room.viewFor(socket.data.member ?? null, base));
+    socket.emit(event, room.viewFor(socket.data.member ?? null, base));
   }
+}
+
+const A_PLAYER = {
+  ready: (room, m, p) => room.setReady(m.key, p?.ready !== false),
+  'role:seen': (room, m) => room.seenRole(m.key),
+  vote: (room, m, p) => room.vote(m.key, p?.target),
+};
+
+const A_ADMIN = {
+  'settings:update': (room, _m, p) => room.updateSettings(p),
+  'player:kick': (room, _m, p) => {
+    const kicked = room.kick(p?.key);
+    for (const s of room.sockets) {
+      if (s.data.member === kicked) {
+        s.emit('kicked');
+        detach(s);
+      }
+    }
+  },
+  'game:start': (room) => room.start(),
+  'round:start': (room) => room.startRound(),
+  'elimination:end': (room) => room.endElimination(),
+  kill: (room, _m, p) => room.kill(p?.key),
+  revive: (room, _m, p) => room.revive(p?.key),
+  'discussion:start': (room) => room.startDiscussion(),
+  'vote:start': (room) => room.startVote(),
+  'vote:close': (room) => room.closeVote(),
+  'game:finish': (room) => room.finish(null),
+  'game:restart': (room) => room.restart(),
+};
+
+const W_PLAYER = {
+  ready: (room, m, p) => room.setReady(m.key, p?.ready !== false),
+  'role:seen': (room, m) => room.seenRole(m.key),
+  vote: (room, m, p) => room.vote(m.key, p?.target),
+  cupidon: (room, m, p) => room.cupidLink(m.key, p?.targets),
+  wolf: (room, m, p) => room.wolfVote(m.key, p?.target),
+  inspect: (room, m, p) => room.inspect(m.key, p?.target),
+  witch: (room, m, p) => room.witch(m.key, p ?? {}),
+  spy: (room, m) => room.spy(m.key),
+  chat: (room, m, p) => room.sendChat(m.key, p?.channel, p?.text),
+};
+
+const W_ADMIN = {
+  'settings:update': (room, _m, p) => room.updateSettings(p),
+  'player:kick': (room, _m, p) => kickFrom(room, p?.key),
+  'game:start': (room) => room.start(),
+  'night:start': (room) => room.startNight(),
+  'step:skip': (room) => room.skipStep(),
+  'vote:start': (room) => room.startVote(),
+  'vote:close': (room) => room.closeVote(),
+  kill: (room, _m, p) => room.adminKill(p?.key),
+  'game:finish': (room) => room.finish(null),
+  'game:restart': (room) => room.restart(),
+  chat: (room, m, p) => room.sendChat(m.key, p?.channel, p?.text),
+};
+
+function kickFrom(room, key) {
+  const kicked = room.kick(key);
+  for (const s of room.sockets) {
+    if (s.data.member === kicked) {
+      s.emit('kicked');
+      detach(s);
+    }
+  }
+}
+
+/* Registre des jeux à rôles secrets : un nouveau jeu = une ligne ici + son moteur. */
+const ROLE_GAMES = [
+  { prefix: 'assassin', label: 'Assassin', Room: AssassinRoom, rooms: assassinRooms, player: A_PLAYER, admin: A_ADMIN },
+  { prefix: 'loupgarou', label: 'Loup-Garou', Room: WerewolfRoom, rooms: werewolfRooms, player: W_PLAYER, admin: W_ADMIN },
+];
+
+function registerRoleGame(socket, g) {
+  const find = (code) => g.rooms.get(cleanCode(code));
+  socket.on(
+    `${g.prefix}:create`,
+    safe(async ({ roomName, adminName, settings, authToken }) => {
+      const adminUser = await adminAccount(authToken);
+      const room = new g.Room({ name: roomName, adminName: adminName || adminUser?.name, adminUser, settings });
+      room.onChange = () => broadcast(room);
+      g.rooms.set(room.code, room);
+      const admin = room.members.get(room.adminKey);
+      console.log(`[${g.prefix}] Salon ${room.code} créé par ${admin.name}`);
+      attach(socket, room, admin);
+      return { code: room.code, token: admin.token };
+    }),
+  );
+  socket.on(
+    `${g.prefix}:join`,
+    safe(({ code, name }) => {
+      const room = find(code);
+      if (!room) throw new GameError(`Aucun salon ${g.label} avec ce code.`);
+      const member = room.join(name);
+      attach(socket, room, member);
+      return { code: room.code, token: member.token };
+    }),
+  );
+  socket.on(
+    `${g.prefix}:resume`,
+    safe(({ code, token }) => {
+      const room = find(code);
+      if (!room) throw new GameError('ROOM_NOT_FOUND');
+      const member = room.byToken(token);
+      if (!member) throw new GameError('TOKEN_INVALID');
+      attach(socket, room, member);
+      return { code: room.code };
+    }),
+  );
+  socket.on(
+    `${g.prefix}:action`,
+    safe(({ type, payload }) => {
+      const { room, member } = socket.data;
+      if (!room || !member || room.kind !== g.prefix) throw new GameError(`Tu n'es pas dans un salon ${g.label}.`);
+      const handler = member.role === 'admin' ? g.admin[type] : g.player[type];
+      if (!handler) throw new GameError('Action non autorisée.');
+      handler(room, member, payload);
+      room.touch();
+      broadcast(room);
+    }),
+  );
 }
 
 // Actions autorisées par rôle. Tout est vérifié côté serveur.
@@ -65,7 +190,16 @@ function attach(socket, room, member) {
   broadcast(room);
 }
 
-const findRoom = (code) => rooms.get(String(code ?? '').trim().toUpperCase());
+const findRoom = (code) => rooms.get(cleanCode(code));
+
+async function adminAccount(authToken) {
+  if (!auth.enabled) return null;
+  try {
+    return await auth.verifyToken(authToken);
+  } catch {
+    throw new GameError(authToken ? 'Session expirée : reconnecte-toi.' : 'Connecte-toi pour créer un salon.');
+  }
+}
 
 function safe(handler) {
   return (payload, ack) => {
@@ -89,14 +223,7 @@ export function setupSockets(io) {
       'room:create',
       safe(async ({ roomName, adminName, roundSeconds, authToken }) => {
         // Créer un salon demande un compte Neon Auth (quand le service est configuré).
-        let adminUser = null;
-        if (auth.enabled) {
-          try {
-            adminUser = await auth.verifyToken(authToken);
-          } catch (err) {
-            throw new GameError(authToken ? 'Session expirée : reconnecte-toi.' : 'Connecte-toi pour créer un salon.');
-          }
-        }
+        const adminUser = await adminAccount(authToken);
         const room = new Room({ name: roomName, adminName: adminName || adminUser?.name, roundSeconds, adminUser });
         room.onChange = () => broadcast(room);
         rooms.set(room.code, room);
@@ -146,6 +273,7 @@ export function setupSockets(io) {
       safe(({ type, payload }) => {
         const { room, member } = socket.data;
         if (!room || !member) throw new GameError('Tu n\'es pas dans un salon.');
+        if (room.kind !== 'saladier') throw new GameError('Action non autorisée.');
         const handler =
           member.role === 'admin' ? ADMIN_ACTIONS[type] : PLAYER_ACTIONS[type];
         if (!handler) throw new GameError('Action non autorisée.');
@@ -154,6 +282,19 @@ export function setupSockets(io) {
         broadcast(room);
       }),
     );
+
+    // Quel jeu correspond à ce code ? (champ « code » unique sur l'accueil COMLAAB)
+    socket.on(
+      'room:lookup',
+      safe(({ code }) => {
+        const game = gameOfCode(code);
+        if (!game) throw new GameError('Aucun salon avec ce code.');
+        return { game, code: cleanCode(code) };
+      }),
+    );
+
+    /* ------------- Jeux à rôles secrets : Assassin, Loup-Garou… ------------- */
+    for (const g of ROLE_GAMES) registerRoleGame(socket, g);
 
     socket.on('disconnect', () => {
       const room = socket.data.room;

@@ -1,6 +1,48 @@
 import { FormEvent, useEffect, useState } from 'react';
 import type { GameState } from '../types';
+import { loadIdeas, sample } from '../api';
 import { Act, Dot } from './ui';
+
+/** « Besoin d'idées ? » : mots déjà joués dans des parties terminées. */
+function IdeasBox({ onPick }: { onPick: (w: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [pool, setPool] = useState<string[]>([]);
+  const [shown, setShown] = useState<string[]>([]);
+  useEffect(() => {
+    if (!open || pool.length) return;
+    loadIdeas().then((p) => {
+      setPool(p);
+      setShown(sample(p, 8));
+    });
+  }, [open]);
+  if (!open)
+    return (
+      <button type="button" className="btn ghost ideas-toggle" onClick={() => setOpen(true)}>
+        💡 Besoin d'idées ?
+      </button>
+    );
+  return (
+    <div className="ideas">
+      <div className="row-between">
+        <strong className="small">💡 Mots déjà joués par d'autres — clique pour l'utiliser</strong>
+        <button type="button" className="btn ghost tiny" onClick={() => setShown(sample(pool, 8))}>
+          🎲 Autres
+        </button>
+      </div>
+      <div className="word-tags">
+        {shown.length === 0 && <span className="spinner" />}
+        {shown.map((w) => (
+          <button type="button" key={w} className="tag idea" onClick={() => onPick(w)}>
+            {w}
+          </button>
+        ))}
+      </div>
+      <a className="small" href="/mots" target="_blank" rel="noreferrer">
+        Voir toute la banque de mots ↗
+      </a>
+    </div>
+  );
+}
 
 function PlayersList({ s, act }: { s: GameState; act?: Act }) {
   const players = s.members.filter((m) => m.role === 'player');
@@ -181,6 +223,12 @@ function WordForm({ s, act }: { s: GameState; act: Act }) {
           />
         ))}
       </div>
+      <IdeasBox
+        onPick={(w) => {
+          const i = words.findIndex((x) => !x.trim());
+          setWords(words.map((x, j) => (j === (i < 0 ? 2 : i) ? w : x)));
+        }}
+      />
       <button className="btn primary big">Valider mes mots</button>
     </form>
   );

@@ -6,7 +6,8 @@ import { STAGE_INFO } from '../components/ui';
 import PlayStage from '../components/PlayStage';
 import Results from '../components/Results';
 import TeamsStage from '../components/TeamsStage';
-import { emit, saveToken } from '../socket';
+import { emit, getPseudo, saveToken, savePseudo } from '../socket';
+import { Logo, Promo } from '../components/Shell';
 import { useRoom } from '../useRoom';
 
 const ROLE_LABEL = { admin: 'Administrateur', player: 'Joueur', spectator: 'Spectateur', screen: 'Écran' } as const;
@@ -18,20 +19,32 @@ const PHASE_LABEL = {
   finished: 'Résultats',
 } as const;
 
-function JoinForm({ code, onJoined }: { code: string; onJoined: () => void }) {
-  const [name, setName] = useState('');
+export function JoinForm({
+  code,
+  onJoined,
+  event = 'room:join',
+  game = 'Saladier',
+}: {
+  code: string;
+  onJoined: () => void;
+  event?: string;
+  game?: string;
+}) {
+  const [name, setName] = useState(getPseudo);
   const [error, setError] = useState('');
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const r = await emit('room:join', { code, name });
+    const r = await emit(event, { code, name });
     if (!r.ok || !r.token) return setError(r.error ?? 'Erreur');
     saveToken(code, r.token);
+    savePseudo(name);
     onJoined();
   }
   return (
     <div className="center-screen">
       <form className="card narrow" onSubmit={submit}>
-        <span className="eyebrow">Invitation</span>
+        <Logo className="join-logo" />
+        <span className="eyebrow">Invitation · {game}</span>
         <h2>
           Salon <span className="mono">{code}</span>
         </h2>
@@ -90,8 +103,9 @@ export default function RoomPage() {
   return (
     <div className="app">
       <header className="topbar">
-        <Link to="/" className="brand">
-          🥗 <span>Laabb Saladier</span>
+        <Link to="/" className="brand" aria-label="Accueil COMLAAB">
+          <img src="/brand/favicon.png" alt="COMLAAB" className="brand-mark" width={30} height={30} />
+          <span>Saladier</span>
         </Link>
         <div className="topbar-mid">
           <strong>{s.name}</strong>
@@ -109,6 +123,11 @@ export default function RoomPage() {
       {!online && <div className="banner">Connexion perdue… reconnexion en cours</div>}
       <main>
         {s.phase === 'lobby' && <Lobby s={s} act={act} />}
+        {(s.phase === 'lobby' || s.phase === 'finished') && (
+          <div className="promo-wrap">
+            <Promo variant="strip" />
+          </div>
+        )}
         {s.phase === 'teams' && <TeamsStage s={s} act={act} />}
         {s.phase === 'playing' && <PlayStage s={s} act={act} offset={offset} />}
         {s.phase === 'intermission' && <Intermission s={s} act={act} />}

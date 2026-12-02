@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import Shell from '../components/Shell';
 import { SERVER_URL } from '../socket';
 
 interface Pair {
@@ -16,7 +16,7 @@ interface PlayerRow {
   wordsGiven: number;
 }
 
-export default function HistoryPage() {
+export default function BinomesPage() {
   const [pairs, setPairs] = useState<Pair[] | null>(null);
   const [players, setPlayers] = useState<PlayerRow[] | null>(null);
   const [db, setDb] = useState(true);
@@ -36,17 +36,14 @@ export default function HistoryPage() {
   }, []);
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <Link to="/" className="brand">
-          🥗 <span>Laabb Saladier</span>
-        </Link>
-        <div className="topbar-mid">
-          <strong>Historique</strong>
+    <Shell>
+      <div className="page-head">
+        <div>
+          <h1>Binômes du Saladier</h1>
+          <p className="muted">Qui a déjà joué avec qui : le matching évite de reformer ces binômes.</p>
         </div>
-        <div />
-      </header>
-      <main className="stage">
+      </div>
+      <div className="grid-2">
         {!db && <p className="banner">Base de données non configurée : l'historique n'est pas conservé.</p>}
         {error && <p className="error">{error}</p>}
         <div className="col">
@@ -104,7 +101,7 @@ export default function HistoryPage() {
             {players?.length === 0 && <p className="muted small">Aucune partie terminée pour l'instant.</p>}
           </div>
         </div>
-      </main>
-    </div>
+      </div>
+    </Shell>
   );
 }

@@ -1,9 +1,18 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { emit, saveToken } from '../socket';
+import { emit, saveToken, savePseudo } from '../socket';
+import Shell from '../components/Shell';
 import { useAdminAuth } from '../auth';
 
-function AdminLogin({ auth }: { auth: ReturnType<typeof useAdminAuth> }) {
+export function AdminLogin({
+  auth,
+  title = 'Créer un salon',
+  subtitle = "L'administrateur a besoin d'un compte. Les joueurs, eux, rejoignent avec le code et un pseudo.",
+}: {
+  auth: ReturnType<typeof useAdminAuth>;
+  title?: string;
+  subtitle?: string;
+}) {
   const [mode, setMode] = useState<'in' | 'up'>('in');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -20,8 +29,8 @@ function AdminLogin({ auth }: { auth: ReturnType<typeof useAdminAuth> }) {
   }
   return (
     <form className="card" onSubmit={submit}>
-      <h2>Créer un salon</h2>
-      <p className="muted small">L'administrateur a besoin d'un compte. Les joueurs, eux, rejoignent avec le code et un pseudo.</p>
+      <h2>{title}</h2>
+      <p className="muted small">{subtitle}</p>
       <div className="chips">
         <button type="button" className={`chip ${mode === 'in' ? 'on' : ''}`} onClick={() => setMode('in')}>
           Se connecter
@@ -59,7 +68,7 @@ function AdminLogin({ auth }: { auth: ReturnType<typeof useAdminAuth> }) {
   );
 }
 
-export default function Home() {
+export default function SaladierHome() {
   const nav = useNavigate();
   const auth = useAdminAuth();
   const [roomName, setRoomName] = useState('');
@@ -92,20 +101,22 @@ export default function Home() {
     setBusy(false);
     if (!res.ok || !res.code || !res.token) return setError({ where: 'join', msg: res.error ?? 'Erreur' });
     saveToken(res.code, res.token);
+    savePseudo(name);
     nav(`/r/${res.code}`);
   }
 
   return (
-    <div className="home">
-      <header className="hero">
-        <div className="bowl" aria-hidden>🥗</div>
-        <h1>
-          Laabb <span>Saladier</span>
-        </h1>
-        <p>
-          Chacun glisse 3 mots dans le saladier. Le jeu forme les binômes, l'un fait deviner, l'autre devine.
-          Une minute, un maximum de mots.
-        </p>
+    <Shell>
+      <header className="game-hero saladier-hero">
+        <div className="game-hero-icon" aria-hidden>🥗</div>
+        <div>
+          <span className="eyebrow">Jeux COMLAAB · Devinettes en binômes</span>
+          <h1>Saladier</h1>
+          <p>
+            Chacun glisse 3 mots dans le saladier. Le jeu forme les binômes, l'un fait deviner, l'autre devine.
+            Manche 1 avec des mots, manche 2 en mime.
+          </p>
+        </div>
       </header>
 
       <div className="home-grid">
@@ -184,9 +195,12 @@ export default function Home() {
         )}
       </div>
 
-      <footer className="home-foot">
-        <Link to="/historique">Historique des binômes et des joueurs →</Link>
-      </footer>
-    </div>
+      <div className="home-foot">
+        <Link to="/mots">💡 Banque de mots</Link>
+        <Link to="/monitoring">📊 Monitoring des parties</Link>
+        <Link to="/binomes">👥 Binômes déjà formés</Link>
+        <Link to="/historique?game=saladier">🏆 Historique Saladier</Link>
+      </div>
+    </Shell>
   );
 }

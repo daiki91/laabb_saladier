@@ -29,3 +29,7 @@ const tokenKey = (code: string) => `saladier:${code.toUpperCase()}`;
 export const getToken = (code: string) => localStorage.getItem(tokenKey(code));
 export const saveToken = (code: string, token: string) => localStorage.setItem(tokenKey(code), token);
 export const clearToken = (code: string) => localStorage.removeItem(tokenKey(code));
+
+/** Dernier pseudo utilisé : sert de profil par défaut. */
+export const savePseudo = (name: string) => name.trim() && localStorage.setItem('comlaab:pseudo', name.trim());
+export const getPseudo = () => localStorage.getItem('comlaab:pseudo') ?? '';
