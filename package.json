@@ -1,0 +1,23 @@
+{
+  "name": "laabb-saladier",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Jeu multijoueur de devinettes en binômes — React + Node.js + Neon PostgreSQL",
+  "scripts": {
+    "postinstall": "npm install --prefix server && npm install --prefix client --include=dev",
+    "dev": "concurrently -n serveur,client -c red,blue \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "build": "npm run build --prefix client",
+    "start": "npm start --prefix server",
+    "verify:neon": "node server/scripts/verify-neon.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.14",
+    "@neon/env": "^2.1.17"
+  }
+}

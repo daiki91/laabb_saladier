@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+*.log
+.DS_Store
+__pycache__/
+_to_delete/
+.neon
+.env.local
+.env.*.local
+
+neon-setup.log
+server.log
+neon-diag.log

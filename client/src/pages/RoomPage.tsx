@@ -1,0 +1,120 @@
+import { FormEvent, useCallback, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import Intermission from '../components/Intermission';
+import Lobby from '../components/Lobby';
+import { STAGE_INFO } from '../components/ui';
+import PlayStage from '../components/PlayStage';
+import Results from '../components/Results';
+import TeamsStage from '../components/TeamsStage';
+import { emit, saveToken } from '../socket';
+import { useRoom } from '../useRoom';
+
+const ROLE_LABEL = { admin: 'Administrateur', player: 'Joueur', spectator: 'Spectateur', screen: 'Écran' } as const;
+const PHASE_LABEL = {
+  lobby: 'Proposition des mots',
+  teams: 'Binômes',
+  playing: 'Partie en cours',
+  intermission: 'Fin de la manche 1',
+  finished: 'Résultats',
+} as const;
+
+function JoinForm({ code, onJoined }: { code: string; onJoined: () => void }) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const r = await emit('room:join', { code, name });
+    if (!r.ok || !r.token) return setError(r.error ?? 'Erreur');
+    saveToken(code, r.token);
+    onJoined();
+  }
+  return (
+    <div className="center-screen">
+      <form className="card narrow" onSubmit={submit}>
+        <span className="eyebrow">Invitation</span>
+        <h2>
+          Salon <span className="mono">{code}</span>
+        </h2>
+        <label>
+          Ton pseudo
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} autoFocus required />
+        </label>
+        {error && <p className="error">{error}</p>}
+        <button className="btn primary big">Rejoindre</button>
+        <Link to="/" className="muted small">
+          ← Accueil
+        </Link>
+      </form>
+    </div>
+  );
+}
+
+export default function RoomPage() {
+  const code = (useParams().code ?? '').toUpperCase();
+  const { state: s, status, setStatus, offset, online } = useRoom(code);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number>(undefined);
+
+  const act = useCallback(async (type: string, payload?: unknown) => {
+    const r = await emit('action', { type, payload });
+    if (!r.ok) {
+      setToast(r.error ?? 'Erreur');
+      clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setToast(null), 3500);
+    }
+    return r.ok;
+  }, []);
+
+  if (status === 'need-join') return <JoinForm code={code} onJoined={() => setStatus('ok')} />;
+  if (status === 'not-found' || status === 'kicked')
+    return (
+      <div className="center-screen">
+        <div className="card narrow">
+          <h2>{status === 'kicked' ? 'Tu as été retiré du salon' : 'Salon introuvable'}</h2>
+          <p className="muted">
+            {status === 'kicked' ? 'L\'administrateur t\'a retiré de la partie.' : `Le salon ${code} n'existe pas ou a été fermé.`}
+          </p>
+          <Link className="btn primary" to="/">
+            Retour à l'accueil
+          </Link>
+        </div>
+      </div>
+    );
+  if (!s)
+    return (
+      <div className="center-screen">
+        <span className="spinner" /> Connexion au salon…
+      </div>
+    );
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <Link to="/" className="brand">
+          🥗 <span>Laabb Saladier</span>
+        </Link>
+        <div className="topbar-mid">
+          <strong>{s.name}</strong>
+          <span className="muted">
+            {s.phase === 'playing' ? STAGE_INFO[s.stage].name : PHASE_LABEL[s.phase]}
+          </span>
+        </div>
+        <div className="topbar-right">
+          <span className="mono code-chip">{s.code}</span>
+          <span className={`role-chip ${s.me.role}`}>
+            {s.me.name} · {ROLE_LABEL[s.me.role]}
+          </span>
+        </div>
+      </header>
+      {!online && <div className="banner">Connexion perdue… reconnexion en cours</div>}
+      <main>
+        {s.phase === 'lobby' && <Lobby s={s} act={act} />}
+        {s.phase === 'teams' && <TeamsStage s={s} act={act} />}
+        {s.phase === 'playing' && <PlayStage s={s} act={act} offset={offset} />}
+        {s.phase === 'intermission' && <Intermission s={s} act={act} />}
+        {s.phase === 'finished' && <Results s={s} act={act} />}
+      </main>
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
