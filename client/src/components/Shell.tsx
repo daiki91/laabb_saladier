@@ -16,16 +16,17 @@ export function Logo({ white = false, className = '' }: { white?: boolean; class
 }
 
 const LINKS = [
-  { to: '/', label: 'Accueil', end: true },
-  { to: '/jeux', label: 'Jeux' },
-  { to: '/historique', label: 'Historique' },
-  { to: '/classement', label: 'Classement' },
-  { to: '/profil', label: 'Profil' },
+  { to: '/', label: 'Accueil', icon: '🏠', end: true },
+  { to: '/jeux', label: 'Jeux', icon: '🎮' },
+  { to: '/historique', label: 'Historique', icon: '📜' },
+  { to: '/classement', label: 'Classement', icon: '🏆' },
+  { to: '/profil', label: 'Profil', icon: '👤' },
 ];
 
 /** Barre de navigation principale de la plateforme COMLAAB. */
 export function Navbar() {
   return (
+    <>
     <header className="navbar">
       <Link to="/" className="navbar-brand" aria-label="Accueil COMLAAB">
         <Logo />
@@ -38,6 +39,18 @@ export function Navbar() {
         ))}
       </nav>
     </header>
+    {/* Sur téléphone : navigation en bas de l'écran, à portée de pouce */}
+    <nav className="tabbar" aria-label="Navigation principale">
+      {LINKS.map((l) => (
+        <NavLink key={l.to} to={l.to} end={l.end}>
+          <span className="tabbar-icon" aria-hidden>
+            {l.icon}
+          </span>
+          <span>{l.label}</span>
+        </NavLink>
+      ))}
+    </nav>
+    </>
   );
 }
 

@@ -9,6 +9,7 @@ import TeamsStage from '../components/TeamsStage';
 import { emit, getPseudo, saveToken, savePseudo } from '../socket';
 import { Logo, Promo } from '../components/Shell';
 import { useRoom } from '../useRoom';
+import { useVibrateOn, useWakeLock } from '../mobile';
 
 const ROLE_LABEL = { admin: 'Administrateur', player: 'Joueur', spectator: 'Spectateur', screen: 'Écran' } as const;
 const PHASE_LABEL = {
@@ -67,6 +68,10 @@ export default function RoomPage() {
   const { state: s, status, setStatus, offset, online } = useRoom(code);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number>(undefined);
+
+  useWakeLock(Boolean(s && s.phase !== 'finished'));
+  useVibrateOn(Boolean(s?.me.inActiveTeam && s.turn && s.turn.status !== 'ended'));
+  useVibrateOn(Boolean(s?.turn?.status === 'ended'), 300);
 
   const act = useCallback(async (type: string, payload?: unknown) => {
     const r = await emit('action', { type, payload });

@@ -76,7 +76,7 @@ function MatchRanking({ id }: { id: string }) {
       </div>
       {det.reason && <p className="muted small">{det.reason}</p>}
       <h4>Classement de la partie</h4>
-      <table className="table ranking">
+      <table className={`table ranking stack ${isAssassin ? 'roles' : ''}`}>
         <thead>
           <tr>
             <th>Rang</th>
@@ -92,36 +92,37 @@ function MatchRanking({ id }: { id: string }) {
         <tbody>
           {d.players.map((p) => (
             <tr key={p.key} className={p.result === 'win' ? 'winner' : ''}>
-              <td>
+              <td className="c-rank">
                 <span className={`rank r${p.rank ?? 0}`}>{p.rank ?? '–'}</span>
               </td>
-              <td>
+              <td className="c-name">
                 <Link to={`/profil?name=${encodeURIComponent(p.name)}`}>
                   <strong>{p.name}</strong>
                 </Link>
               </td>
-              <td>{p.team}</td>
+              <td className="c-team">{p.team}</td>
               {isAssassin && (
-                <td>
+                <td className="c-role">
                   <RolePill role={p.role} />
                   {p.stats?.amoureux ? ' 💘' : ''}
                 </td>
               )}
               {isAssassin && (
-                <td className="small">
+                <td className="small c-fate">
                   {p.alive
                     ? '✅ Survivant'
                     : `☠ ${CAUSE[String(p.stats?.cause)] ?? 'Éliminé'}${p.stats?.eliminatedRound ? ` (${d.match.game === 'loupgarou' ? `${p.stats.phase ?? ''} ${p.stats.eliminatedRound}` : `manche ${p.stats.eliminatedRound}`})` : ''}`}
                 </td>
               )}
               {!isAssassin && (
-                <td className="small muted">
+                <td className="small muted c-fate">
                   {p.stats?.motsFaitDeviner !== undefined ? `${p.stats.motsFaitDeviner} fait deviner · ${p.stats.motsDevines} devinés` : '—'}
                 </td>
               )}
-              <td>{p.result === 'win' ? <span className="ok">🏆 Victoire</span> : p.result === 'loss' ? <span className="muted">Défaite</span> : '—'}</td>
-              <td>
+              <td className="c-result">{p.result === 'win' ? <span className="ok">🏆 Victoire</span> : p.result === 'loss' ? <span className="muted">Défaite</span> : '—'}</td>
+              <td className="c-points">
                 <b>{p.points}</b>
+                <small className="sm-only"> pts</small>
               </td>
             </tr>
           ))}

@@ -55,7 +55,7 @@ export default function BinomesPage() {
                 <tr>
                   <th>Binôme</th>
                   <th>Parties</th>
-                  <th>Dernière fois</th>
+                  <th className="hide-sm">Dernière fois</th>
                 </tr>
               </thead>
               <tbody>
@@ -65,7 +65,7 @@ export default function BinomesPage() {
                       {p.a} + {p.b}
                     </td>
                     <td>{p.times}</td>
-                    <td>{new Date(p.lastPlayedAt).toLocaleDateString('fr-FR')}</td>
+                    <td className="hide-sm">{new Date(p.lastPlayedAt).toLocaleDateString('fr-FR')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -81,9 +81,9 @@ export default function BinomesPage() {
                 <tr>
                   <th>Joueur</th>
                   <th>Parties</th>
-                  <th>Victoires</th>
+                  <th className="hide-sm">Victoires</th>
                   <th>Devinés</th>
-                  <th>Fait deviner</th>
+                  <th className="hide-sm">Fait deviner</th>
                 </tr>
               </thead>
               <tbody>
@@ -91,9 +91,9 @@ export default function BinomesPage() {
                   <tr key={p.name}>
                     <td>{p.name}</td>
                     <td>{p.gamesPlayed}</td>
-                    <td>{p.wins}</td>
+                    <td className="hide-sm">{p.wins}</td>
                     <td>{p.wordsFound}</td>
-                    <td>{p.wordsGiven}</td>
+                    <td className="hide-sm">{p.wordsGiven}</td>
                   </tr>
                 ))}
               </tbody>

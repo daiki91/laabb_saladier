@@ -1,0 +1,22 @@
+{
+ "name": "COMLAAB — Jeux multijoueurs",
+ "short_name": "COMLAAB",
+ "start_url": "/",
+ "display": "standalone",
+ "background_color": "#f3f6fc",
+ "theme_color": "#0b1437",
+ "lang": "fr",
+ "icons": [
+  {
+   "src": "/brand/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "/brand/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any maskable"
+  }
+ ]
+}

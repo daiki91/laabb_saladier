@@ -12,3 +12,6 @@ _to_delete/
 neon-setup.log
 server.log
 neon-diag.log
+Claude outputs/
+deploy-github.cmd
+deploy-github.log

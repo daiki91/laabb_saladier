@@ -5,6 +5,7 @@ import { emit } from '../socket';
 import type { AssassinState, APlayer } from '../types';
 import { useGameRoom, type RoomEvents } from '../useRoom';
 import { JoinForm } from './RoomPage';
+import { useVibrateOn, useWakeLock } from '../mobile';
 
 const EVENTS: RoomEvents = { resume: 'assassin:resume', state: 'assassin:state' };
 type Act = (type: string, payload?: unknown) => Promise<boolean>;
@@ -571,6 +572,10 @@ export default function AssassinRoomPage() {
   const { state: s, status, setStatus, offset, online } = useGameRoom<AssassinState>(code, EVENTS);
   const [toast, setToast] = useState<string | null>(null);
   const timer = useRef<number>(undefined);
+
+  useWakeLock(Boolean(s && s.phase !== 'finished'));
+  useVibrateOn(Boolean(s?.me.secretRole && s.me.alive && s.phase === 'vote'));
+  useVibrateOn(Boolean(s?.me.secretRole && s.me.alive === false), [300, 100, 300]);
 
   const act = useCallback(async (type: string, payload?: unknown) => {
     const r = await emit('assassin:action', { type, payload });

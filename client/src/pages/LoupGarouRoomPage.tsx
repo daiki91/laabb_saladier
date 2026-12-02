@@ -6,6 +6,7 @@ import type { ChatMsg, WerewolfState, WPlayer, WRole } from '../types';
 import { useGameRoom, type RoomEvents } from '../useRoom';
 import { LG_SPECIALS } from './LoupGarouHome';
 import { JoinForm } from './RoomPage';
+import { useVibrateOn, useWakeLock } from '../mobile';
 
 const EVENTS: RoomEvents = { resume: 'loupgarou:resume', state: 'loupgarou:state' };
 type Act = (type: string, payload?: unknown) => Promise<boolean>;
@@ -752,6 +753,10 @@ export default function LoupGarouRoomPage() {
   const { state: s, status, setStatus, offset, online } = useGameRoom<WerewolfState>(code, EVENTS);
   const [toast, setToast] = useState<string | null>(null);
   const timer = useRef<number>(undefined);
+  useWakeLock(Boolean(s && s.phase !== 'finished'));
+  useVibrateOn(Boolean(s?.me.myTurn)); // ton rôle se réveille
+  useVibrateOn(Boolean(s?.me.secretRole && s.me.alive && s.phase === 'vote'));
+
   const act = useCallback(async (type: string, payload?: unknown) => {
     const r = await emit('loupgarou:action', { type, payload });
     if (!r.ok) {

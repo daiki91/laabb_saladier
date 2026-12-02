@@ -101,10 +101,13 @@ export default function LeaderboardPage() {
               <tr>
                 <th>#</th>
                 <th>Joueur</th>
-                <th>Parties jouées</th>
-                <th>Victoires</th>
-                <th>Défaites</th>
-                <th>Taux de victoire</th>
+                <th className="hide-sm">Parties jouées</th>
+                <th className="hide-sm">Victoires</th>
+                <th className="hide-sm">Défaites</th>
+                <th>
+                  <span className="hide-sm">Taux de victoire</span>
+                  <span className="sm-only">Taux</span>
+                </th>
                 <th>Points</th>
               </tr>
             </thead>
@@ -118,17 +121,20 @@ export default function LeaderboardPage() {
                     <Link to={`/profil?name=${encodeURIComponent(p.name)}`}>
                       <strong>{p.name}</strong>
                     </Link>
+                    <small className="muted sm-only games-split">
+                      {p.played} parties · {p.wins} V · {p.losses} D
+                    </small>
                     {tab === 'general' && (
                       <small className="muted games-split">
                         {p.saladier > 0 && `🥗 ${p.saladier}`} {p.assassin > 0 && `🗡️ ${p.assassin}`} {p.loupgarou > 0 && `🐺 ${p.loupgarou}`}
                       </small>
                     )}
                   </td>
-                  <td>{p.played}</td>
-                  <td>{p.wins}</td>
-                  <td>{p.losses}</td>
+                  <td className="hide-sm">{p.played}</td>
+                  <td className="hide-sm">{p.wins}</td>
+                  <td className="hide-sm">{p.losses}</td>
                   <td>
-                    <div className="rate">
+                    <div className="rate hide-sm">
                       <span style={{ width: `${p.winRate}%` }} />
                     </div>
                     <small>{p.winRate}%</small>
