@@ -684,6 +684,27 @@ export class WerewolfRoom {
     if (list.length > CHAT_MAX) list.shift();
   }
 
+  /* ---------- chat vocal : canal et droit de parole, décidés par le serveur ---------- */
+
+  voiceOf(m) {
+    if (this.phase === 'lobby' || this.phase === 'finished') return { channel: 'village', label: 'Place du village', canSpeak: true };
+    const inGame = this.inGame(m.key);
+    if (m.role !== 'admin' && (!inGame || !m.alive)) {
+      return { channel: 'cimetiere', label: 'Cimetière', canSpeak: true, note: 'Canal des morts et spectateurs : les vivants ne vous entendent pas.' };
+    }
+    if (m.role === 'admin') {
+      return { channel: 'village', label: 'Place du village', canSpeak: true, note: this.phase === 'night' ? 'Tu es le meneur : raconte la nuit.' : null };
+    }
+    if (this.phase === 'night') {
+      if (this.roles.get(m.key) === 'loup' && this.step?.key === 'loups') {
+        return { channel: 'taniere', label: 'Tanière des loups', canSpeak: true, note: 'Seuls les loups vivants vous entendent.' };
+      }
+      return { channel: 'village', label: 'Place du village', canSpeak: false, note: 'La nuit, le village dort : micros coupés.' };
+    }
+    if (this.phase === 'vote') return { channel: 'village', label: 'Place du village', canSpeak: false, note: 'Micros coupés pendant le vote.' };
+    return { channel: 'village', label: 'Place du village', canSpeak: true };
+  }
+
   /* ------------------------------------------------------------------ */
   /* Vues                                                                */
   /* ------------------------------------------------------------------ */

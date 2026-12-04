@@ -18,6 +18,7 @@ export function Logo({ white = false, className = '' }: { white?: boolean; class
 const LINKS = [
   { to: '/', label: 'Accueil', icon: '🏠', end: true },
   { to: '/jeux', label: 'Jeux', icon: '🎮' },
+  { to: '/amis', label: 'Amis', icon: '🎧' },
   { to: '/historique', label: 'Historique', icon: '📜' },
   { to: '/classement', label: 'Classement', icon: '🏆' },
   { to: '/profil', label: 'Profil', icon: '👤' },
@@ -90,7 +91,8 @@ export default function Shell({ children, wide = false }: { children: ReactNode;
             <Logo />
             <span className="muted small">La plateforme de jeux multijoueurs de la communauté COMLAAB.</span>
             <span className="small">
-              <Link to="/saladier">Saladier</Link> · <Link to="/assassin">Assassin</Link> · <Link to="/loupgarou">Loup-Garou</Link> · <Link to="/monitoring">Monitoring</Link> ·{' '}
+              <Link to="/amis">Jouer avec mes amis</Link> · <Link to="/imposteur">L’Imposteur</Link> · <Link to="/saladier">Saladier</Link> ·{' '}
+              <Link to="/assassin">Assassin</Link> · <Link to="/loupgarou">Loup-Garou</Link> · <Link to="/monitoring">Monitoring</Link> ·{' '}
               <Link to="/mots">Banque de mots</Link> · <Link to="/binomes">Binômes</Link>
             </span>
           </div>

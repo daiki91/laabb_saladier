@@ -16,6 +16,9 @@ import ProfilePage from './pages/ProfilePage';
 import BinomesPage from './pages/BinomesPage';
 import MonitoringPage from './pages/MonitoringPage';
 import WordsPage from './pages/WordsPage';
+import FriendsPage from './pages/FriendsPage';
+import ImposteurHome from './pages/ImposteurHome';
+import ImposteurRoomPage from './pages/ImposteurRoomPage';
 import './styles.css';
 
 createRoot(document.getElementById('root')!).render(
@@ -25,6 +28,7 @@ createRoot(document.getElementById('root')!).render(
         {/* Plateforme COMLAAB */}
         <Route path="/" element={<HomePage />} />
         <Route path="/jeux" element={<GamesPage />} />
+        <Route path="/amis" element={<FriendsPage />} />
         <Route path="/historique" element={<MatchesPage />} />
         <Route path="/classement" element={<LeaderboardPage />} />
         <Route path="/profil" element={<ProfilePage />} />
@@ -41,6 +45,9 @@ createRoot(document.getElementById('root')!).render(
         {/* Loup-Garou */}
         <Route path="/loupgarou" element={<LoupGarouHome />} />
         <Route path="/l/:code" element={<LoupGarouRoomPage />} />
+        {/* L'Imposteur */}
+        <Route path="/imposteur" element={<ImposteurHome />} />
+        <Route path="/i/:code" element={<ImposteurRoomPage />} />
         <Route path="*" element={<HomePage />} />
       </Routes>
     </BrowserRouter>

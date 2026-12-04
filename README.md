@@ -1,6 +1,7 @@
 # COMLAAB — plateforme de jeux multijoueurs
 
-Trois jeux en temps réel (**Saladier**, **Assassin** et **Loup-Garou**), une navigation commune (Accueil · Jeux · Historique ·
+Quatre jeux en temps réel (**L'Imposteur**, **Loup-Garou**, **Assassin** et **Saladier**), une section **Jouer avec mes amis**
+(salons privés en ligne + **chat vocal en direct dans tous les salons**), une navigation commune (Accueil · Jeux · Amis · Historique ·
 Classement · Profil), un historique de toutes les parties avec le classement de chaque partie, et des
 classements général / par jeu / entre amis. Logo : `images/logo_comlaab.PNG` (déclinaisons dans
 `client/public/brand/`). Publicité de l'incubateur : https://comlaab-contact.vercel.app
@@ -9,6 +10,8 @@ classements général / par jeu / entre amis. Logo : `images/logo_comlaab.PNG` (
 | --- | --- |
 | Accueil (rejoindre une partie avec un seul code, derniers résultats, top joueurs) | `/` |
 | Jeux | `/jeux` |
+| **Jouer avec mes amis** : créer un salon, rejoindre par code, jeux en ligne, amis récents | `/amis` |
+| L'Imposteur : créer / rejoindre | `/imposteur` → salon `/i/CODE` |
 | Saladier : créer / rejoindre | `/saladier` → salon `/r/CODE` |
 | Assassin : créer / rejoindre | `/assassin` → salon `/a/CODE` |
 | Loup-Garou : créer / rejoindre | `/loupgarou` → salon `/l/CODE` |
@@ -16,7 +19,64 @@ classements général / par jeu / entre amis. Logo : `images/logo_comlaab.PNG` (
 | Classement général, par jeu, entre amis | `/classement` |
 | Profil d'un joueur (par pseudo) | `/profil` |
 
+## Jouer avec mes amis (`/amis`)
+
+Une section du menu principal qui centralise les parties en ligne de tous les jeux : **Créer un salon** (choix du jeu),
+**Rejoindre** (un seul code pour tous les jeux), la liste des jeux jouables à distance avec leurs règles vocales,
+le cycle complet (créer → inviter → vocal → jouer → rejouer) et **tes amis** (joueurs déjà croisés, d'après l'historique Neon).
+Le lien d'invitation se partage en un clic (copie, partage natif du téléphone ou WhatsApp).
+
+## L'Imposteur (100 % en ligne)
+
+- **Profils tirés au sort côté serveur** : joueurs normaux (mot principal, ex. ÉTOILE), imposteurs **avec un mot proche**
+  (ex. LUNE — par défaut ils ne savent pas qu'ils sont imposteurs) et imposteurs **sans mot**. Personne ne connaît le rôle des autres.
+- **Configuration de l'hôte** : nombre de joueurs (3 à 20), nombre d'imposteurs (les joueurs normaux restent majoritaires),
+  mode *mot similaire / sans mot / mixte*, thème des mots (10 thèmes dont « Afrique & Sénégal », ~140 paires), indice en un mot
+  ou en une phrase, tours de description avant vote, temps de réponse, discussion, vote, règle d'égalité (second vote entre
+  ex aequo / tirage au sort / personne), révélation du rôle des éliminés, rejouer automatiquement.
+- **Déroulement** : distribution secrète → tours de description (chacun son tour, chrono, un indice par tour, visible par tous,
+  non modifiable, mot interdit et mots de la même famille refusés, indice déjà donné refusé) → discussion (« prêt à voter » :
+  la majorité ouvre le vote) → **vote secret** (fermeture automatique, égalité selon la règle choisie) → élimination et rôle
+  révélé (jamais le mot) → manche suivante.
+- **Imposteur sans mot** : une seule tentative pour deviner le mot principal — pendant la partie (pari : raté, il est éliminé)
+  ou en **dernière chance** juste après son élimination. Juste : victoire immédiate des imposteurs.
+- **Victoire** : joueurs normaux quand tous les imposteurs sont éliminés ; imposteurs (victoire collective) dès qu'ils sont au
+  moins aussi nombreux que les joueurs normaux en jeu. Points : 5 (joueurs normaux) ou 8 (imposteurs) pour le camp gagnant,
+  +2 pour les survivants, +3 pour l'imposteur qui devine le mot.
+- L'hôte joue aussi (il reçoit son mot comme les autres), peut passer la main (👑), retirer un joueur, accélérer le vote,
+  arrêter la partie et **rejouer** avec le même salon. Paires de mots : `server/src/imposter-words.js`.
+
+## Chat vocal en direct (tous les salons)
+
+Bouton **🎙️ Vocal** en bas à droite de chaque salon : rejoindre avec son micro ou en écoute seule, couper son micro, couper ou
+régler le volume de chaque joueur, voir qui est connecté au vocal (même sans l'avoir rejoint) et **qui parle** (anneau vert),
+quitter le vocal sans quitter la partie, reconnexion automatique après une coupure réseau.
+
+**Les permissions sont décidées par le serveur**, pas par l'interface : chaque jeu déclare `voiceOf(membre)` → canal + droit de
+parole selon la phase. Le serveur ne relaie la connexion qu'entre membres du même canal, et coupe l'audio d'un joueur muet
+chez tous les récepteurs.
+
+| Jeu | Règles vocales |
+| --- | --- |
+| L'Imposteur | Salon ouvert ; description : seul le joueur dont c'est le tour parle (réglable) ; vote et dernière chance : micros coupés ; éliminés → canal spectateurs |
+| Loup-Garou | Jour : village (vivants + meneur) ; nuit : villageois muets, **tanière** privée pour les loups pendant leur réveil ; vote : micros coupés ; morts → cimetière |
+| Assassin en ligne | Nuit : **repaire** privé des assassins, les autres muets ; vote : micros coupés ; morts → canal des morts |
+| Assassin (table), Saladier | Vocal ouvert pendant toute la partie (morts à part pour Assassin) |
+
+Technique : WebRTC pair à pair (Opus, annulation d'écho), signalisation Socket.IO (`voice:join`, `voice:leave`, `voice:signal`,
+`voice:state`, `voice:roster`). Le micro exige **HTTPS** (ou `localhost`) : en test sur le Wi-Fi local via `http://192.168…`,
+on peut écouter mais pas parler. Configure un serveur **TURN** en production (`TURN_URL`… dans `.env`). Au-delà d'une dizaine
+de personnes dans un même canal, remplacer le maillage par un SFU (LiveKit, mediasoup) : les règles de canaux restent les mêmes.
+
 ## Assassin
+
+**Deux modes**, au choix à la création du salon :
+
+- **🌐 En ligne (à distance)** : l'hôte joue aussi ; la nuit se joue dans l'appli — les assassins choisissent leur cible
+  (chat et vocal privés du repaire ; désaccord = tirage au sort), le **médecin** protège un joueur (jamais deux nuits de suite
+  le même) et le **détective** découvre le camp d'un joueur (rôles en option). Annonce du matin, discussion (« prêt à voter »),
+  vote, verdict, puis la nuit suivante tombe toute seule. Chat par canal : salle, repaire, morts.
+- **🪑 Autour d'une table** (version d'origine, ci-dessous).
 
 - L'admin crée le salon (compte Neon Auth si activé), choisit 1 à 3 assassins, les durées (manche, discussion,
   vote) et si le rôle d'un éliminé par le vote est révélé. Il faut au moins 2 × assassins + 1 joueurs.
@@ -183,9 +243,13 @@ server/
   scripts/verify-neon.mjs  Test de bout en bout des 3 services
   src/schema.sql   Tables : players, games, game_members, words, teams, team_members,
                    pair_history, rounds, word_attempts
+  src/imposter.js        L'Imposteur : moteur, vues filtrées, canaux vocaux
+  src/imposter-words.js  Banque de paires de mots par thème
+  src/voice.js           Chat vocal : canaux par phase, relais de signalisation WebRTC contrôlé, serveurs ICE
 client/
-  src/pages/       Home, RoomPage, ScreenPage, HistoryPage
-  src/components/  Lobby, TeamsStage, PlayStage, Results, ui (chrono, classement…)
+  src/pages/       Home, FriendsPage (/amis), ImposteurHome, ImposteurRoomPage, RoomPage, Assassin…, LoupGarou…
+  src/components/  VoicePanel (chat vocal), ChatBox, Lobby, TeamsStage, PlayStage, Results, ui (chrono, classement…)
+  src/voice.ts     Moteur WebRTC du navigateur (perfect negotiation, indicateur de parole, reconnexion)
 ```
 
 ### Sécurité / anti-triche
@@ -219,3 +283,9 @@ il doit reprendre le même pseudo.
 `teams:cancel`, `teams:shuffleOrder`, `teams:move`, `game:start`, `turn:start`, `turn:found`, `turn:pass`,
 `turn:pause`, `turn:resume`, `turn:end`, `turn:next`, `stage:next` (lancer le mime), `game:finish`, `game:restart` (admin).
 Le serveur répond par `state` (vue filtrée selon le rôle).
+
+L'Imposteur : `imposteur:create`, `imposteur:join`, `imposteur:resume`, puis `imposteur:action` avec un `type` :
+`ready`, `seen`, `clue`, `vote:ready`, `vote`, `guess`, `chat` (tous) · `settings:update`, `player:kick`, `host:transfer`,
+`game:start`, `vote:start`, `vote:close`, `next`, `game:finish`, `game:restart` (hôte). Réponse : `imposteur:state`.
+
+Assassin en ligne (en plus des actions existantes) : `assassinate`, `protect`, `investigate`, `discussion:ready`, `chat`, `next`.

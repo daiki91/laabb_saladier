@@ -110,7 +110,7 @@ ALTER TABLE words         ADD COLUMN IF NOT EXISTS found_mime_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS matches (
   id               TEXT PRIMARY KEY,
   number           SERIAL UNIQUE,              -- affiché « COM-024 »
-  game             TEXT NOT NULL,              -- saladier | assassin
+  game             TEXT NOT NULL,              -- saladier | assassin | loupgarou | imposteur
   room_code        TEXT,
   room_name        TEXT,
   admin_name       TEXT,

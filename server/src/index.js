@@ -17,7 +17,8 @@ const storage = await import('./storage.js');
 const auth = await import('./auth.js');
 const monitoring = await import('./monitoring.js');
 const matches = await import('./matches.js');
-const { assassinRooms, werewolfRooms } = await import('./registry.js');
+const { assassinRooms, werewolfRooms, imposterRooms } = await import('./registry.js');
+const voice = await import('./voice.js');
 
 const PORT = Number(process.env.PORT) || 3001;
 const app = express();
@@ -32,12 +33,12 @@ app.get('/api/health', async (_req, res) => {
       database = `erreur : ${err.message}`;
     }
   }
-  res.json({ ok: true, database, storage: storage.enabled ? storage.bucket : false, auth: auth.enabled, rooms: rooms.size, assassinRooms: assassinRooms.size, werewolfRooms: werewolfRooms.size });
+  res.json({ ok: true, database, storage: storage.enabled ? storage.bucket : false, auth: auth.enabled, rooms: rooms.size, assassinRooms: assassinRooms.size, werewolfRooms: werewolfRooms.size, imposterRooms: imposterRooms.size });
 });
 
 // Configuration publique pour le navigateur (adresse de Neon Auth)
 app.get('/api/config', (_req, res) => {
-  res.json({ authUrl: auth.publicUrl });
+  res.json({ authUrl: auth.publicUrl, iceServers: voice.iceServers() });
 });
 
 // Monitoring des parties + banque de mots déjà utilisés

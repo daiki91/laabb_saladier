@@ -46,7 +46,7 @@ const wrap = (fn) => (req, res) =>
     res.status(500).json({ error: 'Erreur en lisant la base.' });
   });
 
-const GAMES = new Set(['saladier', 'assassin', 'loupgarou']);
+const GAMES = new Set(['saladier', 'assassin', 'loupgarou', 'imposteur']);
 
 export const router = express.Router();
 
@@ -125,6 +125,7 @@ router.get(
               count(*) FILTER (WHERE m.game = 'saladier')::int AS saladier,
               count(*) FILTER (WHERE m.game = 'assassin')::int AS assassin,
               count(*) FILTER (WHERE m.game = 'loupgarou')::int AS loupgarou,
+              count(*) FILTER (WHERE m.game = 'imposteur')::int AS imposteur,
               max(m.finished_at) AS "lastPlayed"
          FROM match_players p JOIN matches m ON m.id = p.match_id
         WHERE m.status = 'finished'

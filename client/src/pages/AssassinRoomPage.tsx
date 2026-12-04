@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import ChatBox from '../components/ChatBox';
 import { Promo } from '../components/Shell';
+import VoicePanel from '../components/VoicePanel';
 import { emit } from '../socket';
-import type { AssassinState, APlayer } from '../types';
+import type { AssassinState, APlayer, ARole } from '../types';
 import { useGameRoom, type RoomEvents } from '../useRoom';
 import { JoinForm } from './RoomPage';
 import { useVibrateOn, useWakeLock } from '../mobile';
@@ -20,6 +22,30 @@ const PHASE_ICON: Record<string, string> = {
   verdict: '⚖',
   finished: '🏁',
 };
+
+const ROLE_INFO: Record<ARole, { emoji: string; title: string; label: string; desc: string }> = {
+  assassin: {
+    emoji: '🗡️',
+    title: 'ASSASSIN',
+    label: 'Assassin',
+    desc: 'Élimine les civils sans te faire démasquer. Ton camp gagne dès que vous êtes aussi nombreux que les civils.',
+  },
+  civil: { emoji: '🛡️', title: 'CIVIL', label: 'Civil', desc: 'Démasque et élimine tous les assassins par le vote avant qu’ils ne deviennent majoritaires.' },
+  medecin: {
+    emoji: '🩺',
+    title: 'MÉDECIN',
+    label: 'Médecin',
+    desc: 'Tu es du côté des civils. Chaque nuit, protège un joueur (toi compris) : s’il est visé, il survit. Jamais deux nuits de suite la même personne.',
+  },
+  detective: {
+    emoji: '🔎',
+    title: 'DÉTECTIVE',
+    label: 'Détective',
+    desc: 'Tu es du côté des civils. Chaque nuit, enquête sur un joueur et découvre s’il est assassin. Guide le vote… sans te faire repérer.',
+  },
+};
+const camp = (r: ARole | null | undefined) => (r === 'assassin' ? 'assassin' : 'civil');
+const isOnline = (s: AssassinState) => s.settings.mode === 'online';
 
 /* ------------------------------------------------------------------ */
 /* Petits composants                                                   */
@@ -40,7 +66,15 @@ function Countdown({ s, offset }: { s: AssassinState; offset: number }) {
   const ms = useCountdown(s.endsAt, offset);
   if (ms === null) return null;
   const total =
-    s.phase === 'elimination' ? s.settings.roundSeconds : s.phase === 'discussion' ? s.settings.discussionSeconds : s.settings.voteSeconds;
+    s.phase === 'elimination'
+      ? s.settings.roundSeconds
+      : s.phase === 'discussion'
+        ? s.settings.discussionSeconds
+        : s.phase === 'roles'
+          ? 30
+          : s.phase === 'verdict'
+            ? 10
+            : s.settings.voteSeconds;
   const secs = Math.ceil(ms / 1000);
   return (
     <div className={`a-timer ${secs <= 10 ? 'urgent' : ''}`}>
@@ -71,15 +105,18 @@ function PlayerChip({ p, children, onClick, selected, disabled }: { p: APlayer; 
   const Tag = onClick ? 'button' : 'div';
   return (
     <Tag
-      className={`a-player ${p.alive === false ? 'dead' : ''} ${selected ? 'selected' : ''} ${p.revealedRole ?? ''}`}
+      className={`a-player ${p.alive === false ? 'dead' : ''} ${selected ? 'selected' : ''} ${p.revealedRole ? camp(p.revealedRole) : ''}`}
       onClick={onClick}
       disabled={disabled}
       type={onClick ? 'button' : undefined}
     >
       <span className={`a-dot ${p.connected ? 'on' : ''}`} title={p.connected ? 'Connecté' : 'Déconnecté'} />
       <span className="a-avatar">{p.alive === false ? '☠' : p.name.slice(0, 1).toUpperCase()}</span>
-      <span className="a-pname">{p.name}</span>
-      {p.revealedRole && <span className={`role-pill ${p.revealedRole}`}>{p.revealedRole === 'assassin' ? 'Assassin' : 'Civil'}</span>}
+      <span className="a-pname">
+        {p.host && <span title="Hôte">👑 </span>}
+        {p.name}
+      </span>
+      {p.revealedRole && <span className={`role-pill ${camp(p.revealedRole)}`}>{ROLE_INFO[p.revealedRole].label}</span>}
       {children}
     </Tag>
   );
@@ -100,6 +137,8 @@ function PlayersPanel({ s, title = 'Participants' }: { s: AssassinState; title?:
             {s.phase === 'lobby' && <span className={`a-ready ${p.ready ? 'on' : ''}`}>{p.ready ? 'Prêt' : '…'}</span>}
             {s.phase === 'roles' && <span className={`a-ready ${p.seenRole ? 'on' : ''}`}>{p.seenRole ? 'Rôle vu' : '…'}</span>}
             {s.phase === 'vote' && p.alive && <span className={`a-ready ${p.hasVoted ? 'on' : ''}`}>{p.hasVoted ? 'A voté' : '…'}</span>}
+            {s.phase === 'discussion' && p.readyVote && <span className="a-ready on">Prêt à voter</span>}
+            {!p.connected && <span className="a-ready">hors ligne</span>}
           </PlayerChip>
         ))}
       </div>
@@ -134,8 +173,8 @@ function VerdictCard({ s }: { s: AssassinState }) {
           <span className="eyebrow">Éliminé par le vote</span>
           <h2>⚖ {v.eliminated.name}</h2>
           {v.eliminated.role ? (
-            <p className={`verdict-role ${v.eliminated.role}`}>
-              C’était {v.eliminated.role === 'assassin' ? 'un ASSASSIN 🗡️' : 'un civil 🛡️'}
+            <p className={`verdict-role ${camp(v.eliminated.role)}`}>
+              C’était {v.eliminated.role === 'assassin' ? 'un ASSASSIN 🗡️' : v.eliminated.role === 'civil' ? 'un civil 🛡️' : `le ${ROLE_INFO[v.eliminated.role].label.toLowerCase()} ${ROLE_INFO[v.eliminated.role].emoji}`}
             </p>
           ) : (
             <p className="a-muted">Son rôle reste secret.</p>
@@ -195,7 +234,7 @@ function RoleCard({ s, act }: { s: AssassinState; act: Act }) {
   const [shown, setShown] = useState(false);
   const big = s.phase === 'roles' && !s.me.seenRole;
   return (
-    <div className={`role-card ${shown ? 'shown ' + role : ''} ${big ? 'big' : ''}`}>
+    <div className={`role-card ${shown ? 'shown ' + camp(role) : ''} ${big ? 'big' : ''}`}>
       {!shown ? (
         <button className="role-cover" onClick={() => setShown(true)}>
           <span>🎭</span>
@@ -204,14 +243,10 @@ function RoleCard({ s, act }: { s: AssassinState; act: Act }) {
         </button>
       ) : (
         <div className="role-face" onClick={() => !big && setShown(false)}>
-          <span className="role-emoji">{role === 'assassin' ? '🗡️' : '🛡️'}</span>
+          <span className="role-emoji">{ROLE_INFO[role].emoji}</span>
           <span className="eyebrow">Ton rôle secret</span>
-          <h2>{role === 'assassin' ? 'ASSASSIN' : 'CIVIL'}</h2>
-          <p>
-            {role === 'assassin'
-              ? 'Élimine les civils discrètement, sans te faire démasquer. Ton camp gagne dès que vous êtes aussi nombreux que les civils.'
-              : 'Démasque et élimine tous les assassins par le vote avant qu’ils ne deviennent majoritaires.'}
-          </p>
+          <h2>{ROLE_INFO[role].title}</h2>
+          <p>{ROLE_INFO[role].desc}</p>
           {role === 'assassin' && (
             <div className="accomplices">
               {s.me.accomplices && s.me.accomplices.length > 0 ? (
@@ -264,16 +299,186 @@ function VotePanel({ s, act }: { s: AssassinState; act: Act }) {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Mode en ligne : la nuit se joue dans l'appli                        */
+/* ------------------------------------------------------------------ */
+
+function NightPanel({ s, act }: { s: AssassinState; act: Act }) {
+  const n = s.me.night;
+  if (!n) return null;
+  const alive = s.players.filter((p) => !p.spectator && p.alive);
+  const accomplices = new Set((s.me.accomplices ?? []).map((a) => a.name));
+  if (n.action === 'assassinate') {
+    const targets = alive.filter((p) => p.key !== s.me.key && !accomplices.has(p.name));
+    return (
+      <div className="a-card night-card">
+        <h3>🗡️ Choisis ta victime</h3>
+        <p className="a-muted small">
+          {accomplices.size ? 'Mettez-vous d’accord (vocal ou chat du repaire) : la cible la plus choisie est frappée, le sort tranche en cas de désaccord.' : 'Tu agis seul cette nuit.'}
+        </p>
+        <div className="a-players vote">
+          {targets.map((p) => (
+            <PlayerChip key={p.key} p={p} selected={n.myTarget === p.key} onClick={() => act('assassinate', { target: p.key })}>
+              {(n.team ?? []).filter((t) => t.target === p.name).map((t) => (
+                <span key={t.voter} className="a-ready on">
+                  {t.voter === s.me.name ? 'Ton choix' : t.voter}
+                </span>
+              ))}
+            </PlayerChip>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (n.action === 'protect') {
+    return (
+      <div className="a-card night-card doc">
+        <h3>🩺 Qui protèges-tu cette nuit ?</h3>
+        <p className="a-muted small">Si les assassins le visent, il survit. Pas deux nuits de suite la même personne.</p>
+        <div className="a-players vote">
+          {alive.map((p) => (
+            <PlayerChip key={p.key} p={p} selected={n.myTarget === p.key} disabled={p.key === n.forbidden} onClick={() => act('protect', { target: p.key })}>
+              {p.key === s.me.key && <span className="a-ready">toi</span>}
+              {p.key === n.forbidden && <span className="a-ready">déjà protégé</span>}
+              {n.myTarget === p.key && <span className="a-ready on">Protégé</span>}
+            </PlayerChip>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (n.action === 'investigate') {
+    const seen = s.me.visions?.find((v) => v.round === s.round);
+    return (
+      <div className="a-card night-card det">
+        <h3>🔎 Sur qui enquêtes-tu ?</h3>
+        {seen ? (
+          <p className={`vision ${seen.camp}`}>
+            {seen.name} est {seen.camp === 'assassin' ? 'un ASSASSIN 🗡️' : 'innocent 🛡️'}
+          </p>
+        ) : (
+          <div className="a-players vote">
+            {alive
+              .filter((p) => p.key !== s.me.key)
+              .map((p) => (
+                <PlayerChip key={p.key} p={p} onClick={() => act('investigate', { target: p.key })} />
+              ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="a-card center night-card sleep">
+      <span className="sleep-emoji">😴</span>
+      <p>Tu dors… Les assassins rôdent. Micro coupé jusqu’au matin.</p>
+    </div>
+  );
+}
+
+function OnlineHostLobby({ s, act }: { s: AssassinState; act: Act }) {
+  const [copied, setCopied] = useState(false);
+  const players = s.players.filter((p) => !p.spectator);
+  const min = s.admin?.minPlayers ?? 3;
+  const url = `${window.location.origin}/a/${s.code}`;
+  return (
+    <>
+      <div className="a-card share">
+        <span className="eyebrow">Invite tes amis · code du salon</span>
+        <div className="big-code">{s.code}</div>
+        <div className="btn-row center">
+          <button
+            className="btn light"
+            onClick={() => {
+              navigator.clipboard?.writeText(url);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+          >
+            {copied ? 'Lien copié ✓' : '🔗 Copier le lien'}
+          </button>
+          <a className="btn light" href={`https://wa.me/?text=${encodeURIComponent(`On joue à Assassin sur COMLAAB ! Code : ${s.code} ${url}`)}`} target="_blank" rel="noopener noreferrer">
+            💬 WhatsApp
+          </a>
+        </div>
+      </div>
+      <div className="a-card controls">
+        <p>
+          {players.length} joueur{players.length > 1 ? 's' : ''} (toi compris) · minimum {min} pour {s.settings.assassins} assassin{s.settings.assassins > 1 ? 's' : ''}
+        </p>
+        <button className="btn danger huge" disabled={players.length < min} onClick={() => act('game:start')}>
+          🎭 Lancer la partie et distribuer les rôles
+        </button>
+        <div className="a-players">
+          {players
+            .filter((p) => p.key !== s.me.key)
+            .map((p) => (
+              <PlayerChip key={p.key} p={p}>
+                <span className={`a-ready ${p.ready ? 'on' : ''}`}>{p.ready ? 'Prêt' : '…'}</span>
+                <button className="a-x" onClick={() => act('player:kick', { key: p.key })} title="Retirer">
+                  ✕
+                </button>
+              </PlayerChip>
+            ))}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function OnlineHostBar({ s, act }: { s: AssassinState; act: Act }) {
+  if (s.phase === 'lobby') return null;
+  return (
+    <div className="a-card host-bar">
+      <span className="eyebrow">👑 Commandes de l’hôte</span>
+      <div className="btn-row">
+        {(s.phase === 'roles' || s.phase === 'verdict') && (
+          <button className="btn light" onClick={() => act('next')}>
+            🌙 Faire tomber la nuit
+          </button>
+        )}
+        {s.phase === 'discussion' && (
+          <button className="btn light" onClick={() => act('vote:start')}>
+            🗳️ Passer au vote
+          </button>
+        )}
+        {s.phase === 'vote' && (
+          <button className="btn light" onClick={() => act('vote:close')}>
+            Clore le vote
+          </button>
+        )}
+        {s.phase === 'finished' && (
+          <button className="btn danger big" onClick={() => act('game:restart')}>
+            🔁 Rejouer avec ce salon
+          </button>
+        )}
+        {s.phase !== 'finished' && (
+          <button className="btn ghost tiny-text" onClick={() => confirm('Arrêter la partie ? Aucun camp ne sera déclaré vainqueur.') && act('game:finish')}>
+            Arrêter la partie
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function PlayerView({ s, act, offset }: { s: AssassinState; act: Act; offset: number }) {
   const inGame = Boolean(s.me.secretRole);
   const dead = inGame && s.me.alive === false;
+  const online = isOnline(s);
+  const host = s.me.role === 'admin';
   return (
     <div className="a-grid">
       <div className="a-col">
         <PhaseBanner s={s} offset={offset} />
-        {dead && s.phase !== 'finished' && <div className="dead-banner">☠ Tu es mort : tu deviens spectateur et tu ne votes plus. Garde le silence !</div>}
+        {dead && s.phase !== 'finished' && (
+          <div className="dead-banner">
+            ☠ Tu es mort : tu deviens spectateur et tu ne votes plus. {online ? 'Tu passes dans le canal (vocal et chat) des morts.' : 'Garde le silence !'}
+          </div>
+        )}
 
-        {s.phase === 'lobby' && (
+        {s.phase === 'lobby' && host && <OnlineHostLobby s={s} act={act} />}
+        {s.phase === 'lobby' && !host && (
           <div className="a-card center">
             <h2>Salle d’attente</h2>
             <p className="a-muted">
@@ -297,7 +502,18 @@ function PlayerView({ s, act, offset }: { s: AssassinState; act: Act; offset: nu
         )}
 
         {s.phase === 'roles' && <div className="a-card center a-muted">En attente que tout le monde ait vu son rôle…</div>}
-        {s.phase === 'elimination' && !dead && inGame && (
+        {online && s.phase === 'elimination' && !dead && inGame && <NightPanel s={s} act={act} />}
+        {online && s.me.visions && s.me.visions.length > 0 && (
+          <div className="a-card">
+            <h3>🔎 Tes enquêtes</h3>
+            {s.me.visions.map((v) => (
+              <p key={v.round} className={`vision ${v.camp}`}>
+                Nuit {v.round} : {v.name} est {v.camp === 'assassin' ? 'un ASSASSIN' : 'innocent'}
+              </p>
+            ))}
+          </div>
+        )}
+        {!online && s.phase === 'elimination' && !dead && inGame && (
           <div className="a-card">
             <p>
               {s.me.secretRole === 'assassin'
@@ -314,8 +530,26 @@ function PlayerView({ s, act, offset }: { s: AssassinState; act: Act; offset: nu
         )}
         {s.phase === 'discussion' && (
           <div className="a-card">
+            {online && s.morning && (
+              <div className={`morning ${s.morning.victim ? 'death' : ''}`}>
+                ☀ {s.morning.victim ? `Au petit matin, ${s.morning.victim} a été retrouvé mort.` : 'Au petit matin… personne n’est mort cette nuit !'}
+              </div>
+            )}
             <h3>Discussion</h3>
-            <p>Partagez vos soupçons à voix haute. {s.deathsThisRound.length > 0 && `Morts de la nuit : ${s.deathsThisRound.join(', ')}.`}</p>
+            <p>
+              Partagez vos soupçons {online ? 'au vocal ou dans le chat' : 'à voix haute'}.{' '}
+              {!online && s.deathsThisRound.length > 0 && `Morts de la nuit : ${s.deathsThisRound.join(', ')}.`}
+            </p>
+            {online && inGame && !dead && (
+              <button className={`btn big ${s.me.readyVote ? 'light' : 'danger'}`} onClick={() => act('discussion:ready', { ready: !s.me.readyVote })}>
+                {s.me.readyVote ? '✓ Prêt à voter — annuler' : '🗳️ Je suis prêt à voter'}
+              </button>
+            )}
+            {s.readyVote && (
+              <p className="a-muted small">
+                {s.readyVote.ready}/{s.readyVote.needed} nécessaires pour passer au vote
+              </p>
+            )}
           </div>
         )}
         {s.phase === 'vote' && inGame && !dead && <VotePanel s={s} act={act} />}
@@ -326,9 +560,20 @@ function PlayerView({ s, act, offset }: { s: AssassinState; act: Act; offset: nu
         )}
         {s.phase === 'verdict' && <VerdictCard s={s} />}
         {s.phase === 'finished' && <FinishedCard s={s} />}
+        {online && host && <OnlineHostBar s={s} act={act} />}
+        {online && host && (s.phase === 'lobby' || s.phase === 'finished') && <AdminSettings s={s} act={act} />}
       </div>
       <div className="a-col side">
         <PlayersPanel s={s} />
+        {online && (
+          <ChatBox
+            chat={s.chat}
+            write={s.chatWrite}
+            labels={{ public: '💬 Salle', assassins: '🗡️ Repaire', morts: '👻 Morts' }}
+            act={act}
+            closedHint={s.phase === 'elimination' ? 'Chut… c’est la nuit.' : s.phase === 'vote' ? 'Silence pendant le vote.' : undefined}
+          />
+        )}
         <Log s={s} />
       </div>
     </div>
@@ -351,6 +596,26 @@ function AdminSettings({ s, act }: { s: AssassinState; act: Act }) {
       </summary>
       {lobby && (
         <div className="chips">
+          <button type="button" className={`chip ${f.mode === 'online' ? 'on' : ''}`} onClick={() => setF({ ...f, mode: 'online' })}>
+            🌐 En ligne
+          </button>
+          <button type="button" className={`chip ${f.mode === 'table' ? 'on' : ''}`} onClick={() => setF({ ...f, mode: 'table' })}>
+            🪑 Autour d’une table
+          </button>
+        </div>
+      )}
+      {lobby && f.mode === 'online' && (
+        <div className="chips">
+          <button type="button" className={`chip ${f.medecin ? 'on' : ''}`} onClick={() => setF({ ...f, medecin: !f.medecin })}>
+            🩺 Médecin
+          </button>
+          <button type="button" className={`chip ${f.detective ? 'on' : ''}`} onClick={() => setF({ ...f, detective: !f.detective })}>
+            🔎 Détective
+          </button>
+        </div>
+      )}
+      {lobby && (
+        <div className="chips">
           {[1, 2, 3].map((n) => (
             <button key={n} type="button" className={`chip ${f.assassins === n ? 'on' : ''}`} onClick={() => setF({ ...f, assassins: n })}>
               {n} assassin{n > 1 ? 's' : ''}
@@ -360,8 +625,8 @@ function AdminSettings({ s, act }: { s: AssassinState; act: Act }) {
       )}
       <div className="settings">
         <label>
-          Manche (s)
-          <input type="number" min={30} max={3600} value={f.roundSeconds} onChange={(e) => setF({ ...f, roundSeconds: +e.target.value })} />
+          {f.mode === 'online' ? 'Nuit (s)' : 'Manche (s)'}
+          <input type="number" min={20} max={3600} value={f.roundSeconds} onChange={(e) => setF({ ...f, roundSeconds: +e.target.value })} />
         </label>
         <label>
           Discussion (s)
@@ -617,16 +882,17 @@ export default function AssassinRoomPage() {
         </div>
         <span className="mono code-chip">{s.code}</span>
         <span className={`a-me ${s.me.role}`}>
-          {s.me.name} · {s.me.role === 'admin' ? 'Administrateur' : s.me.role === 'spectator' ? 'Spectateur' : 'Joueur'}
+          {s.me.name} · {s.me.role === 'admin' ? (isOnline(s) ? 'Hôte' : 'Administrateur') : s.me.role === 'spectator' ? 'Spectateur' : 'Joueur'}
         </span>
       </header>
       {!online && <div className="banner">Connexion perdue… reconnexion en cours</div>}
-      <main>{s.me.role === 'admin' ? <AdminView s={s} act={act} offset={offset} /> : <PlayerView s={s} act={act} offset={offset} />}</main>
+      <main>{s.me.role === 'admin' && !isOnline(s) ? <AdminView s={s} act={act} offset={offset} /> : <PlayerView s={s} act={act} offset={offset} />}</main>
       {(s.phase === 'lobby' || s.phase === 'finished') && (
         <div className="promo-wrap">
           <Promo variant="strip" />
         </div>
       )}
+      <VoicePanel me={s.me.name} />
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

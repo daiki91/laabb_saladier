@@ -7,6 +7,7 @@ import { useGameRoom, type RoomEvents } from '../useRoom';
 import { LG_SPECIALS } from './LoupGarouHome';
 import { JoinForm } from './RoomPage';
 import { useVibrateOn, useWakeLock } from '../mobile';
+import VoicePanel from '../components/VoicePanel';
 
 const EVENTS: RoomEvents = { resume: 'loupgarou:resume', state: 'loupgarou:state' };
 type Act = (type: string, payload?: unknown) => Promise<boolean>;
@@ -808,6 +809,7 @@ export default function LoupGarouRoomPage() {
           <Promo variant="strip" />
         </div>
       )}
+      {s.me.role !== 'screen' && <VoicePanel me={s.me.name} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

@@ -6,6 +6,7 @@ import { GAME_INFO, ROLE_LABEL, fmtDateTime, fmtDay, fmtDuration, type GameKey, 
 
 const CAUSE: Record<string, string> = {
   vote: 'Éliminé au vote',
+  guess: 'Démasqué par sa devinette',
   kill: 'Tué',
   loups: 'Dévoré par les loups',
   poison: 'Empoisonné',
@@ -59,6 +60,7 @@ function MatchRanking({ id }: { id: string }) {
     stages?: number;
     composition?: string[];
     lovers?: string[] | null;
+    words?: { main: string; imposter: string };
     eliminations?: { name: string; round: number; cause: string; role: string; phase?: string }[];
   };
   return (
@@ -70,6 +72,12 @@ function MatchRanking({ id }: { id: string }) {
         <span>👤 Admin {d.match.adminName}</span>
         {d.match.game === 'assassin' && det.rounds ? <span>🌙 {det.rounds} manche{det.rounds > 1 ? 's' : ''}</span> : null}
         {d.match.game === 'loupgarou' && det.nights ? <span>🌙 {det.nights} nuit{det.nights > 1 ? 's' : ''}</span> : null}
+        {d.match.game === 'imposteur' && det.words ? (
+          <span>
+            🔤 {det.words.main} / {det.words.imposter}
+          </span>
+        ) : null}
+        {d.match.game === 'imposteur' && det.rounds ? <span>🔁 {det.rounds} manche{det.rounds > 1 ? 's' : ''}</span> : null}
         {det.composition && <span>🎴 {det.composition.join(', ')}</span>}
         {det.lovers && <span>💘 {det.lovers.join(' & ')}</span>}
         {!isAssassin && det.stages ? <span>{det.stages === 2 ? '🗣️ + 🤐 2 manches' : '🗣️ 1 manche'}</span> : null}
@@ -214,6 +222,9 @@ export default function MatchesPage() {
           </button>
           <button className={`chip ${game === 'loupgarou' ? 'on' : ''}`} onClick={() => setGame('loupgarou')}>
             🐺 Loup-Garou
+          </button>
+          <button className={`chip ${game === 'imposteur' ? 'on' : ''}`} onClick={() => setGame('imposteur')}>
+            🕵️ L’Imposteur
           </button>
         </div>
         <input className="search" placeholder="Rechercher une partie, un salon, un joueur…" value={query} onChange={(e) => setQuery(e.target.value)} />

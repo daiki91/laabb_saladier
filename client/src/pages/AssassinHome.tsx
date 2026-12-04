@@ -17,6 +17,10 @@ export default function AssassinHome() {
   const [discussion, setDiscussion] = useState(120);
   const [vote, setVote] = useState(60);
   const [reveal, setReveal] = useState(true);
+  const [mode, setMode] = useState<'online' | 'table'>('online');
+  const [night, setNight] = useState(60);
+  const [medecin, setMedecin] = useState(true);
+  const [detective, setDetective] = useState(true);
   const [error, setError] = useState<{ where: 'join' | 'create'; msg: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +47,16 @@ export default function AssassinHome() {
       roomName,
       adminName: adminName || auth.user?.name,
       authToken,
-      settings: { assassins, roundSeconds: roundMin * 60, discussionSeconds: discussion, voteSeconds: vote, revealOnVote: reveal },
+      settings: {
+        mode,
+        assassins,
+        roundSeconds: mode === 'online' ? night : roundMin * 60,
+        discussionSeconds: discussion,
+        voteSeconds: vote,
+        revealOnVote: reveal,
+        medecin: mode === 'online' && medecin,
+        detective: mode === 'online' && detective,
+      },
     });
     setBusy(false);
     if (!r.ok || !r.code || !r.token) return setError({ where: 'create', msg: r.error ?? 'Erreur' });
@@ -86,9 +99,9 @@ export default function AssassinHome() {
             <h4>Comment ça marche ?</h4>
             <ol>
               <li>Ton rôle s’affiche sur ton téléphone : ne le montre à personne.</li>
-              <li>Pendant la manche, les assassins éliminent discrètement (signe convenu).</li>
-              <li>Si tu es éliminé, préviens l’administrateur : il te déclare mort.</li>
-              <li>Discussion, puis vote : le plus désigné est éliminé.</li>
+              <li>En ligne : la nuit, les assassins choisissent leur cible dans l’appli (le médecin protège, le détective enquête).</li>
+              <li>Autour d’une table : les assassins éliminent discrètement (signe convenu) et l’admin recense les morts.</li>
+              <li>Discussion (au vocal !), puis vote : le plus désigné est éliminé.</li>
             </ol>
           </div>
         </form>
@@ -98,7 +111,17 @@ export default function AssassinHome() {
         ) : (
           <form className="card" onSubmit={create}>
             <h2>Créer un salon</h2>
-            <p className="muted small">Tu es l’administrateur : tu supervises la partie, tu recenses les morts, mais tu ne connais jamais les rôles.</p>
+            <span className="cfg-label">Comment jouez-vous ?</span>
+            <div className="mode-cards two">
+              <button type="button" className={`mode-card ${mode === 'online' ? 'on' : ''}`} onClick={() => setMode('online')}>
+                <strong>🌐 En ligne, à distance</strong>
+                <small>La nuit se joue dans l’appli, tout est automatique, tu joues aussi. Idéal avec le chat vocal.</small>
+              </button>
+              <button type="button" className={`mode-card ${mode === 'table' ? 'on' : ''}`} onClick={() => setMode('table')}>
+                <strong>🪑 Autour d’une table</strong>
+                <small>Même pièce : élimination par signe convenu, tu recenses les morts sans connaître les rôles.</small>
+              </button>
+            </div>
             <label>
               Nom du salon
               <input value={roomName} onChange={(e) => setRoomName(e.target.value)} maxLength={40} placeholder="Nuit à Dakar" />
@@ -116,13 +139,42 @@ export default function AssassinHome() {
                   </button>
                 ))}
               </div>
-              <small className="muted">Il faut au moins {2 * assassins + 1} joueurs.</small>
+              <small className="muted">
+                Il faut au moins {2 * assassins + 1} joueurs{mode === 'online' ? ' (toi compris)' : ''}.
+              </small>
             </label>
+            {mode === 'online' && (
+              <div className="role-toggles">
+                <label className={`role-toggle ${medecin ? 'on' : ''}`}>
+                  <input type="checkbox" checked={medecin} onChange={(e) => setMedecin(e.target.checked)} />
+                  <span className="rt-icon">🩺</span>
+                  <span>
+                    <strong>Médecin</strong>
+                    <small>Protège un joueur chaque nuit (jamais deux fois de suite le même).</small>
+                  </span>
+                </label>
+                <label className={`role-toggle ${detective ? 'on' : ''}`}>
+                  <input type="checkbox" checked={detective} onChange={(e) => setDetective(e.target.checked)} />
+                  <span className="rt-icon">🔎</span>
+                  <span>
+                    <strong>Détective</strong>
+                    <small>Enquête sur un joueur chaque nuit et découvre son camp.</small>
+                  </span>
+                </label>
+              </div>
+            )}
             <div className="settings">
-              <label>
-                Manche (min)
-                <input type="number" min={1} max={60} value={roundMin} onChange={(e) => setRoundMin(+e.target.value)} />
-              </label>
+              {mode === 'online' ? (
+                <label>
+                  Nuit (s)
+                  <input type="number" min={20} max={300} value={night} onChange={(e) => setNight(+e.target.value)} />
+                </label>
+              ) : (
+                <label>
+                  Manche (min)
+                  <input type="number" min={1} max={60} value={roundMin} onChange={(e) => setRoundMin(+e.target.value)} />
+                </label>
+              )}
               <label>
                 Discussion (s)
                 <input type="number" min={15} max={1800} value={discussion} onChange={(e) => setDiscussion(+e.target.value)} />

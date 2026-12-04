@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { getJson } from '../api';
 import Shell from '../components/Shell';
 import { emit, getPseudo, savePseudo, saveToken } from '../socket';
-import { GAME_INFO, GAME_KEYS, ROOM_PATH, type GameKey, type MatchRow, type LeaderRow, fmtDay } from './shared';
+import { GAME_INFO, GAME_KEYS, GAME_PATH, ROOM_PATH, type GameKey, type MatchRow, type LeaderRow, fmtDay } from './shared';
 
 /** Rejoindre n'importe quelle partie COMLAAB avec un seul code. */
 export function UniversalJoin() {
@@ -32,7 +32,7 @@ export function UniversalJoin() {
   return (
     <form className="card join-card" onSubmit={submit}>
       <h2>Rejoindre une partie</h2>
-      <p className="muted small">Saisis le code donné par l'administrateur : Saladier, Assassin ou Loup-Garou, le bon jeu s'ouvre tout seul.</p>
+      <p className="muted small">Saisis le code donné par ton ami : L’Imposteur, Loup-Garou, Assassin ou Saladier, le bon jeu s'ouvre tout seul.</p>
       <div className="join-row">
         <input
           className="code-input"
@@ -78,8 +78,8 @@ export default function HomePage() {
             <Link className="btn primary big" to="/jeux">
               Voir les jeux →
             </Link>
-            <Link className="btn light big" to="/classement">
-              Classement
+            <Link className="btn light big" to="/amis">
+              🎧 Jouer avec mes amis
             </Link>
           </div>
         </div>
@@ -94,12 +94,12 @@ export default function HomePage() {
         </div>
         <div className="game-cards">
           {GAME_KEYS.map((g) => (
-            <Link key={g} to={`/${g}`} className={`game-card ${g}`}>
+            <Link key={g} to={GAME_PATH[g]} className={`game-card ${g}`}>
               <div className="game-card-art" aria-hidden>
                 {GAME_INFO[g].icon}
               </div>
               <div className="game-card-body">
-                <span className={`badge ${g === 'saladier' ? 'ok' : 'new'}`}>{GAME_INFO[g].badge}</span>
+                <span className={`badge ${g === 'imposteur' ? 'new' : 'ok'}`}>{GAME_INFO[g].badge}</span>
                 <h3>{GAME_INFO[g].name}</h3>
                 <p>{GAME_INFO[g].tagline}</p>
                 <span className="small muted">{GAME_INFO[g].players}</span>

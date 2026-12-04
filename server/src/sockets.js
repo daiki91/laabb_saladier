@@ -1,7 +1,9 @@
 import { Room, rooms, GameError } from './game.js';
 import { AssassinRoom } from './assassin.js';
 import { WerewolfRoom } from './werewolf.js';
-import { assassinRooms, werewolfRooms, gameOfCode, cleanCode } from './registry.js';
+import { ImposterRoom } from './imposter.js';
+import { assassinRooms, werewolfRooms, imposterRooms, gameOfCode, cleanCode } from './registry.js';
+import { setupVoice, syncVoice, leaveVoice } from './voice.js';
 import * as auth from './auth.js';
 
 /** Envoie à chaque appareil la vue qui correspond à son rôle (jamais un état commun avec des secrets). */
@@ -11,15 +13,24 @@ export function broadcast(room) {
   for (const socket of room.sockets) {
     socket.emit(event, room.viewFor(socket.data.member ?? null, base));
   }
+  // Le vocal suit la partie : canaux et droits de parole recalculés à chaque changement d'état.
+  syncVoice(room);
 }
 
 const A_PLAYER = {
   ready: (room, m, p) => room.setReady(m.key, p?.ready !== false),
   'role:seen': (room, m) => room.seenRole(m.key),
   vote: (room, m, p) => room.vote(m.key, p?.target),
+  // Mode en ligne : actions de nuit dans l'appli
+  assassinate: (room, m, p) => room.assassinVote(m.key, p?.target),
+  protect: (room, m, p) => room.protect(m.key, p?.target),
+  investigate: (room, m, p) => room.investigate(m.key, p?.target),
+  'discussion:ready': (room, m, p) => room.readyToVote(m.key, p?.ready !== false),
+  chat: (room, m, p) => room.sendChat(m.key, p?.channel, p?.text),
 };
 
 const A_ADMIN = {
+  ...A_PLAYER, // en mode en ligne, l'hôte joue aussi (le moteur vérifie qu'il a un rôle)
   'settings:update': (room, _m, p) => room.updateSettings(p),
   'player:kick': (room, _m, p) => {
     const kicked = room.kick(p?.key);
@@ -40,6 +51,7 @@ const A_ADMIN = {
   'vote:close': (room) => room.closeVote(),
   'game:finish': (room) => room.finish(null),
   'game:restart': (room) => room.restart(),
+  next: (room) => room.next(),
 };
 
 const W_PLAYER = {
@@ -68,6 +80,29 @@ const W_ADMIN = {
   chat: (room, m, p) => room.sendChat(m.key, p?.channel, p?.text),
 };
 
+const I_PLAYER = {
+  ready: (room, m, p) => room.setReady(m.key, p?.ready !== false),
+  seen: (room, m) => room.seen(m.key),
+  clue: (room, m, p) => room.submitClue(m.key, p?.text),
+  'vote:ready': (room, m, p) => room.readyToVote(m.key, p?.ready !== false),
+  vote: (room, m, p) => room.vote(m.key, p?.target),
+  guess: (room, m, p) => room.guess(m.key, p?.text),
+  chat: (room, m, p) => room.sendChat(m.key, p?.channel, p?.text),
+};
+
+const I_ADMIN = {
+  ...I_PLAYER, // l'hôte joue comme les autres et reçoit son propre mot
+  'settings:update': (room, _m, p) => room.updateSettings(p),
+  'player:kick': (room, _m, p) => kickFrom(room, p?.key),
+  'host:transfer': (room, _m, p) => room.transferHost(p?.key),
+  'game:start': (room) => room.start(),
+  'vote:start': (room) => room.forceVote(),
+  'vote:close': (room) => room.closeVote(),
+  next: (room) => room.next(),
+  'game:finish': (room) => room.finish(null),
+  'game:restart': (room) => room.restart(),
+};
+
 function kickFrom(room, key) {
   const kicked = room.kick(key);
   for (const s of room.sockets) {
@@ -82,6 +117,7 @@ function kickFrom(room, key) {
 const ROLE_GAMES = [
   { prefix: 'assassin', label: 'Assassin', Room: AssassinRoom, rooms: assassinRooms, player: A_PLAYER, admin: A_ADMIN },
   { prefix: 'loupgarou', label: 'Loup-Garou', Room: WerewolfRoom, rooms: werewolfRooms, player: W_PLAYER, admin: W_ADMIN },
+  { prefix: 'imposteur', label: 'L’Imposteur', Room: ImposterRoom, rooms: imposterRooms, player: I_PLAYER, admin: I_ADMIN },
 ];
 
 function registerRoleGame(socket, g) {
@@ -172,6 +208,7 @@ const ADMIN_ACTIONS = {
 function detach(socket) {
   const room = socket.data.room;
   if (!room) return;
+  leaveVoice(socket);
   room.sockets.delete(socket);
   if (socket.data.member) socket.data.member.sockets = Math.max(0, socket.data.member.sockets - 1);
   socket.leave(room.code);
@@ -295,6 +332,9 @@ export function setupSockets(io) {
 
     /* ------------- Jeux à rôles secrets : Assassin, Loup-Garou… ------------- */
     for (const g of ROLE_GAMES) registerRoleGame(socket, g);
+
+    /* ------------- Chat vocal en direct (tous les salons) ------------- */
+    setupVoice(io, socket);
 
     socket.on('disconnect', () => {
       const room = socket.data.room;

@@ -3,6 +3,12 @@ import Shell from '../components/Shell';
 import { UniversalJoin } from './HomePage';
 
 const RULES = {
+  imposteur: [
+    'Tout le monde reçoit le même mot secret… sauf un ou plusieurs imposteurs.',
+    'Imposteur avec un mot proche (Lune au lieu d’Étoile) ou sans aucun mot.',
+    'Chacun décrit son mot sans le dire, puis vote secret pour éliminer l’intrus.',
+    'L’imposteur sans mot qui devine le mot principal fait gagner son camp.',
+  ],
   saladier: [
     'Chaque joueur propose 3 mots secrets.',
     'Le jeu forme les binômes en évitant les anciens partenaires.',
@@ -11,7 +17,8 @@ const RULES = {
   ],
   assassin: [
     'Les rôles sont tirés au sort : civils ou assassins (1 à 3).',
-    'Les assassins éliminent discrètement ; l’admin recense les morts.',
+    'Autour d’une table (l’admin recense les morts) ou 100 % en ligne (la nuit se joue dans l’appli).',
+    'En ligne : médecin et détective en option, repaire vocal secret pour les assassins.',
     'Discussion puis vote : le plus désigné est éliminé.',
     'Les civils gagnent s’ils démasquent tous les assassins.',
   ],
@@ -29,10 +36,33 @@ export default function GamesPage() {
       <div className="page-head">
         <div>
           <h1>Jeux</h1>
-          <p className="muted">Chaque jeu a son interface, ses règles et ses salons. L'administrateur crée le salon et partage le code.</p>
+          <p className="muted">Chaque jeu a son interface, ses règles et ses salons. L'hôte crée le salon et partage le code ; tous les salons ont un chat vocal intégré.</p>
         </div>
       </div>
       <div className="games-showcase">
+        <article className="showcase imposteur">
+          <div className="showcase-art" aria-hidden>
+            🕵️
+          </div>
+          <div className="showcase-body">
+            <span className="badge new">Nouveau · en ligne</span>
+            <h2>L’Imposteur</h2>
+            <p className="lead">Bluff, déduction et mots secrets, avec chat vocal intégré.</p>
+            <ul className="rules">
+              {RULES.imposteur.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+            <div className="btn-row">
+              <Link className="btn imp big" to="/imposteur">
+                Jouer à L’Imposteur
+              </Link>
+              <Link className="btn ghost" to="/amis">
+                🎧 Jouer avec mes amis
+              </Link>
+            </div>
+          </div>
+        </article>
         <article className="showcase saladier">
           <div className="showcase-art" aria-hidden>
             🥗

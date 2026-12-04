@@ -1,7 +1,7 @@
-export type GameKey = 'saladier' | 'assassin' | 'loupgarou';
-export const GAME_KEYS: GameKey[] = ['saladier', 'assassin', 'loupgarou'];
-export const GAME_PATH: Record<GameKey, string> = { saladier: '/saladier', assassin: '/assassin', loupgarou: '/loupgarou' };
-export const ROOM_PATH: Record<GameKey, string> = { saladier: '/r/', assassin: '/a/', loupgarou: '/l/' };
+export type GameKey = 'saladier' | 'assassin' | 'loupgarou' | 'imposteur';
+export const GAME_KEYS: GameKey[] = ['imposteur', 'loupgarou', 'assassin', 'saladier'];
+export const GAME_PATH: Record<GameKey, string> = { saladier: '/saladier', assassin: '/assassin', loupgarou: '/loupgarou', imposteur: '/imposteur' };
+export const ROOM_PATH: Record<GameKey, string> = { saladier: '/r/', assassin: '/a/', loupgarou: '/l/', imposteur: '/i/' };
 
 export const GAME_INFO: Record<GameKey, { name: string; icon: string; badge: string; tagline: string; players: string }> = {
   saladier: {
@@ -14,9 +14,9 @@ export const GAME_INFO: Record<GameKey, { name: string; icon: string; badge: str
   assassin: {
     name: 'Assassin',
     icon: '🗡️',
-    badge: 'Nouveau jeu',
-    tagline: 'Jeu de déduction, de stratégie et de manipulation.',
-    players: '5 joueurs et plus · rôles secrets · éliminations et votes',
+    badge: 'En ligne',
+    tagline: 'Jeu de déduction, de stratégie et de manipulation — autour d’une table ou à distance.',
+    players: '5 joueurs et plus · rôles secrets · nuit dans l’appli · médecin et détective',
   },
   loupgarou: {
     name: 'Loup-Garou',
@@ -24,6 +24,13 @@ export const GAME_INFO: Record<GameKey, { name: string; icon: string; badge: str
     badge: 'Nouveau jeu',
     tagline: 'Bluff et déduction : le village contre les Loups-Garous de Thiercelieux.',
     players: '6 joueurs et plus · Voyante, Sorcière, Cupidon, Petite Fille · chat par phase',
+  },
+  imposteur: {
+    name: 'L’Imposteur',
+    icon: '🕵️',
+    badge: 'Nouveau',
+    tagline: 'Bluff, déduction et mots secrets : qui n’a pas le même mot que les autres ?',
+    players: '3 à 20 joueurs · 100 % en ligne · chat vocal intégré',
   },
 };
 
@@ -37,6 +44,10 @@ export const ROLE_LABEL: Record<string, { label: string; icon: string; bad: bool
   sorciere: { label: 'Sorcière', icon: '🧪', bad: false },
   cupidon: { label: 'Cupidon', icon: '💘', bad: false },
   petite_fille: { label: 'Petite Fille', icon: '👧', bad: false },
+  medecin: { label: 'Médecin', icon: '🩺', bad: false },
+  detective: { label: 'Détective', icon: '🔎', bad: false },
+  imposteur_mot: { label: 'Imposteur (mot proche)', icon: '🕵️', bad: true },
+  imposteur_blanc: { label: 'Imposteur sans mot', icon: '❔', bad: true },
 };
 
 export interface MatchRow {
@@ -68,6 +79,7 @@ export interface LeaderRow {
   saladier: number;
   assassin: number;
   loupgarou: number;
+  imposteur: number;
 }
 
 export const fmtDay = (d: string) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });

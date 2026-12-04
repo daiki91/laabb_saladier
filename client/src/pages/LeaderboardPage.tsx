@@ -5,12 +5,13 @@ import Shell from '../components/Shell';
 import { getPseudo, savePseudo } from '../socket';
 import type { LeaderRow } from './shared';
 
-type Tab = 'general' | 'saladier' | 'assassin' | 'loupgarou' | 'amis';
+type Tab = 'general' | 'saladier' | 'assassin' | 'loupgarou' | 'imposteur' | 'amis';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'general', label: '🌍 Général COMLAAB' },
   { key: 'saladier', label: '🥗 Saladier' },
   { key: 'assassin', label: '🗡️ Assassin' },
   { key: 'loupgarou', label: '🐺 Loup-Garou' },
+  { key: 'imposteur', label: '🕵️ L’Imposteur' },
   { key: 'amis', label: '🤝 Entre amis' },
 ];
 
@@ -25,7 +26,7 @@ export default function LeaderboardPage() {
   useEffect(() => {
     if (tab === 'amis' && !friendsOf) return setRows([]);
     setRows(null);
-    const q = tab === 'saladier' || tab === 'assassin' || tab === 'loupgarou' ? `?game=${tab}` : tab === 'amis' ? `?friendsOf=${encodeURIComponent(friendsOf)}` : '';
+    const q = tab === 'saladier' || tab === 'assassin' || tab === 'loupgarou' || tab === 'imposteur' ? `?game=${tab}` : tab === 'amis' ? `?friendsOf=${encodeURIComponent(friendsOf)}` : '';
     getJson<{ database: boolean; players: LeaderRow[] }>(`/api/leaderboard${q}`)
       .then((r) => {
         setRows(r.players);
@@ -126,7 +127,7 @@ export default function LeaderboardPage() {
                     </small>
                     {tab === 'general' && (
                       <small className="muted games-split">
-                        {p.saladier > 0 && `🥗 ${p.saladier}`} {p.assassin > 0 && `🗡️ ${p.assassin}`} {p.loupgarou > 0 && `🐺 ${p.loupgarou}`}
+                        {p.saladier > 0 && `🥗 ${p.saladier}`} {p.assassin > 0 && `🗡️ ${p.assassin}`} {p.loupgarou > 0 && `🐺 ${p.loupgarou}`} {p.imposteur > 0 && `🕵️ ${p.imposteur}`}
                       </small>
                     )}
                   </td>

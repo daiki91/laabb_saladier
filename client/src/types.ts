@@ -91,7 +91,7 @@ export interface GameState {
 
 /* ---------------------------- Assassin ---------------------------- */
 export type APhase = 'lobby' | 'roles' | 'elimination' | 'census' | 'discussion' | 'vote' | 'verdict' | 'finished';
-export type ARole = 'civil' | 'assassin';
+export type ARole = 'civil' | 'assassin' | 'medecin' | 'detective';
 
 export interface APlayer {
   key: string;
@@ -103,6 +103,8 @@ export interface APlayer {
   alive: boolean | null;
   hasVoted?: boolean;
   revealedRole: ARole | null;
+  host?: boolean;
+  readyVote?: boolean;
 }
 
 export interface AVerdict {
@@ -121,7 +123,16 @@ export interface AssassinState {
   phase: APhase;
   phaseLabel: string;
   round: number;
-  settings: { assassins: number; roundSeconds: number; discussionSeconds: number; voteSeconds: number; revealOnVote: boolean };
+  settings: {
+    mode: 'table' | 'online';
+    assassins: number;
+    roundSeconds: number;
+    discussionSeconds: number;
+    voteSeconds: number;
+    revealOnVote: boolean;
+    medecin: boolean;
+    detective: boolean;
+  };
   serverNow: number;
   endsAt: number | null;
   adminName: string;
@@ -129,6 +140,10 @@ export interface AssassinState {
   aliveCount: number;
   deathsThisRound: string[];
   voteProgress: { voted: number; total: number } | null;
+  morning: { round: number; victim: string | null } | null;
+  readyVote: { ready: number; needed: number } | null;
+  chat?: Record<string, ChatMsg[]>;
+  chatWrite?: string[];
   verdict: AVerdict | null;
   eliminations: { name: string; round: number; cause: 'kill' | 'vote'; role: ARole | null }[];
   winner: 'civils' | 'assassins' | null;
@@ -144,7 +159,10 @@ export interface AssassinState {
     ready?: boolean;
     seenRole?: boolean;
     myVote?: string | null;
+    readyVote?: boolean;
     accomplices?: { name: string; alive: boolean }[];
+    night?: { action: 'assassinate' | 'protect' | 'investigate' | null; myTarget?: string | null; forbidden?: string | null; team?: { voter: string; target: string }[] };
+    visions?: { round: number; key: string; name: string; camp: 'assassin' | 'civil' }[];
   };
   admin?: {
     camps: { civils: number; assassins: number; round: number; phase: APhase } | null;
@@ -243,4 +261,132 @@ export interface WerewolfState {
     spy?: { caught: boolean; messages: { id: string; text: string }[]; target: string | null; active: boolean };
   };
   admin?: { alive: number; dead: number };
+}
+
+/* ---------------------------- L'Imposteur ---------------------------- */
+export type IPhase = 'lobby' | 'reveal' | 'clues' | 'discussion' | 'vote' | 'guess' | 'verdict' | 'finished';
+export type ICamp = 'civil' | 'imposteur';
+export type IKind = 'word' | 'blank';
+
+export interface ISettings {
+  maxPlayers: number;
+  imposters: number;
+  mode: 'word' | 'blank' | 'mixed';
+  clueMode: 'word' | 'phrase';
+  clueRounds: number;
+  clueSeconds: number;
+  discussionSeconds: number;
+  voteSeconds: number;
+  tieRule: 'revote' | 'random' | 'none';
+  revealRole: boolean;
+  tellImposters: boolean;
+  voiceTurn: boolean;
+  category: string;
+  autoReplay: boolean;
+}
+
+export interface IPlayer {
+  key: string;
+  name: string;
+  host: boolean;
+  connected: boolean;
+  spectator: boolean;
+  ready: boolean;
+  seen: boolean;
+  alive: boolean | null;
+  hasVoted?: boolean;
+  readyVote?: boolean;
+  revealed: { camp: ICamp; kind: IKind | null } | null;
+}
+
+export interface IClue {
+  cycle: number;
+  round: number;
+  key: string;
+  name: string;
+  text: string;
+  skipped: boolean;
+}
+
+export interface ImposterState {
+  game: 'imposteur';
+  code: string;
+  name: string;
+  phase: IPhase;
+  phaseLabel: string;
+  settings: ISettings;
+  categories: { key: string; label: string; icon: string; count: number }[];
+  serverNow: number;
+  endsAt: number | null;
+  timerTotal: number | null;
+  hostName: string;
+  hostKey: string;
+  maxImposters: number;
+  players: IPlayer[];
+  aliveCount: number;
+  cycle: number;
+  turn: { round: number; rounds: number; currentKey: string; currentName: string; order: { key: string; name: string; alive: boolean }[]; index: number } | null;
+  clues: IClue[];
+  readyVote: { ready: number; needed: number } | null;
+  voteProgress: { voted: number; total: number } | null;
+  revote: { key: string; name: string }[] | null;
+  tieInfo: { names: string[] } | null;
+  verdict: {
+    cycle: number;
+    tally: { key: string; name: string; votes: number }[];
+    votes: { voter: string; target: string }[];
+    voters: number;
+    revote: boolean;
+    tie: boolean;
+    none: boolean;
+    random?: boolean;
+    eliminated: { key: string; name: string; camp: ICamp | null; kind: IKind | null } | null;
+  } | null;
+  guessing: { key: string; name: string } | null;
+  guesses: { name: string; text: string; correct: boolean; last: boolean }[];
+  eliminations: { name: string; cycle: number; cause: 'vote' | 'guess'; revealed: { camp: ICamp; kind: IKind | null } | null }[];
+  winner: 'civils' | 'imposteurs' | null;
+  finishReason: string | null;
+  words: { main: string; imposter: string; category: string | null } | null;
+  autoReplayAt: number | null;
+  matchId: string | null;
+  log: { at: number; text: string }[];
+  chat: Record<string, ChatMsg[]>;
+  chatWrite?: string[];
+  me: {
+    role: 'admin' | 'player' | 'spectator' | 'screen';
+    key?: string;
+    name?: string;
+    isHost?: boolean;
+    ready?: boolean;
+    inGame?: boolean;
+    alive?: boolean | null;
+    seen?: boolean;
+    word?: string | null;
+    kind?: IKind;
+    camp?: ICamp;
+    myVote?: string | null;
+    myTurn?: boolean;
+    readyVote?: boolean;
+    guessUsed?: boolean;
+    canGuess?: boolean;
+  };
+}
+
+/* ---------------------------- Chat vocal ---------------------------- */
+export interface VoicePeer {
+  id: string;
+  key: string;
+  name: string;
+  canSpeak: boolean;
+}
+
+export interface VoiceState {
+  joined: boolean;
+  id?: string;
+  channel?: string | null;
+  label?: string;
+  canSpeak?: boolean;
+  note?: string | null;
+  peers: VoicePeer[];
 }

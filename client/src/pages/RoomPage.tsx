@@ -10,6 +10,7 @@ import { emit, getPseudo, saveToken, savePseudo } from '../socket';
 import { Logo, Promo } from '../components/Shell';
 import { useRoom } from '../useRoom';
 import { useVibrateOn, useWakeLock } from '../mobile';
+import VoicePanel from '../components/VoicePanel';
 
 const ROLE_LABEL = { admin: 'Administrateur', player: 'Joueur', spectator: 'Spectateur', screen: 'Écran' } as const;
 const PHASE_LABEL = {
@@ -138,6 +139,7 @@ export default function RoomPage() {
         {s.phase === 'intermission' && <Intermission s={s} act={act} />}
         {s.phase === 'finished' && <Results s={s} act={act} />}
       </main>
+      {s.me.role !== 'screen' && <VoicePanel me={s.me.name} />}
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
