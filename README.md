@@ -17,6 +17,7 @@ classements général / par jeu / entre amis. Logo : `images/logo_comlaab.PNG` (
 | Saladier : créer / rejoindre | `/saladier` → salon `/r/CODE` |
 | Assassin : créer / rejoindre | `/assassin` → salon `/a/CODE` |
 | Loup-Garou : créer / rejoindre | `/loupgarou` → salon `/l/CODE` |
+| Ludothèque : Échecs, Dames, Puissance 4, Bataille navale, Dominos | `/ludotheque`, `/j/CODE` |
 | Mini-jeux, Mot du jour, défis entre amis | `/solo`, `/solo/mot-du-jour`, `/m/CODE` |
 | Paramètres de jeu (thème, accessibilité, son) | `/parametres` |
 | Historique des parties (classement de chaque partie) | `/historique` |
@@ -73,6 +74,34 @@ rappel quotidien. Les réglages sont gardés dans le navigateur.
 
 > Après mise à jour : relancer `npm install` dans `server/` (nouveau dictionnaire anglais). La table `daily_participations`
 > est créée automatiquement au démarrage.
+
+## La Ludothèque (`/ludotheque` → salon `/j/CODE`)
+
+Les jeux de société classiques, dans un salon commun : **Échecs, Dames, Puissance 4, Bataille navale, Dominos**.
+Le serveur est l'arbitre (`server/src/ludo/`) : il valide chaque coup, garde les secrets (flottes, mains de dominos)
+et décide de la victoire ; le navigateur ne fait qu'afficher le plateau et envoyer les actions.
+
+| Jeu | Modes | Options |
+| --- | --- | --- |
+| ♟️ Échecs | 1 c 1, 2 c 2 (consultation) | couleur de l'hôte, pendule 1 à 30 min + incrément ; roque, prise en passant, promotion, mat, pat, nulle (répétition, 50 coups, matériel), notation française |
+| ⚪ Dames | 1 c 1, 2 c 2 | internationale 10×10 (dames volantes, prise majoritaire), brésilienne 8×8, anglaise 8×8 ; prise obligatoire ou facultative ; pendule |
+| 🔴 Puissance 4 | 1 c 1, 2 c 2 | grille classique 7×6, petite 6×5, grande 9×7 (aligner 4 ou 5), premier joueur |
+| 🚢 Bataille navale | 1 c 1, 2 c 2 (flotte commune) | grille 8/10/12, flotte rapide/classique/grande, rejouer si touché, navires collés ou non ; placement manuel ou au hasard |
+| 🁫 Dominos | 1 c 1, 3–4 chacun pour soi, 2 c 2 (partenaires) | avec pioche ou bloqué (imposé à 4), score cible 50/100/150 ou une manche, 5 ou 7 dominos |
+
+- **Salons** : privé (code / lien / WhatsApp) ou public (liste des salons ouverts), mot de passe facultatif, spectateurs,
+  changement de place, l'hôte compose les équipes (⇅), revanche avec camps inversés, réactions en émojis, journal.
+- **Discuter avec son coéquipier** : en 2 contre 2, chaque équipe a un **chat privé** et peut passer en **vocal d'équipe**
+  (canal WebRTC séparé, contrôlé par le serveur : l'équipe adverse ne voit ni n'entend rien). Seulement dans les jeux où se concerter
+  n'est pas tricher (échecs en consultation, dames, Puissance 4, bataille navale). **Jamais aux dominos**, où parler de son jeu
+  est interdit. L'hôte peut aussi choisir « chacun réfléchit seul ». En relais, les partenaires jouent un coup chacun.
+- **IA d'entraînement** (facile / moyenne / difficile) pour remplir une place : partie non classée.
+- **Classement ELO** par jeu (duels classés, sans IA) avec ligues Bronze, Argent (1100), Or (1250), Diamant (1400), filtre « Entre amis ».
+  Les parties vont dans l'historique commun (famille « Société »), avec le détail des coups aux échecs.
+- API : `GET /api/ludo/rooms`, `GET /api/ludo/ratings?game=&friendsOf=`, `GET /api/ludo/player/:name`.
+  Socket.IO : `ludo:create|join|resume|action` (actions : `sit`, `stand`, `ready`, `play`, `resign`, `draw:offer`, `draw:decline`,
+  `react`, `voice:team`, `chat` ; hôte : `settings:update`, `seats:swap`, `bot:add`, `bot:remove`, `player:kick`, `game:start`, `game:restart`).
+- Ajouter un jeu : un moteur dans `server/src/ludo/` (options, setup, act, view, result, bot) + une ligne dans `ludo/index.js` + un plateau dans `client/src/pages/ludo/boards.tsx`.
 
 ## Le Mot sous Pression (`/pression` → salon `/p/CODE`)
 

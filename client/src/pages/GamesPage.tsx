@@ -66,6 +66,17 @@ export default function GamesPage() {
             🎧 Jouer avec mes amis
           </Link>
         </div>
+        <Link to="/ludotheque" className="ludo-banner">
+          <span className="ludo-banner-art" aria-hidden>
+            ♟️🚢🔴
+          </span>
+          <span className="grow">
+            <span className="badge new">Nouveau · La Ludothèque</span>
+            <strong>Échecs, Dames, Puissance 4, Bataille navale, Dominos</strong>
+            <span>En 1 contre 1, en équipes de deux ou contre l’IA. Salons privés ou publics, spectateurs, revanche, classement ELO — et chat vocal d’équipe pour se concerter.</span>
+          </span>
+          <span className="btn primary">Ouvrir →</span>
+        </Link>
       <div className="games-showcase">
         <article className="showcase pression">
           <div className="showcase-art" aria-hidden>

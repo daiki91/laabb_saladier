@@ -656,3 +656,59 @@ export interface PressionState {
     challenged?: boolean;
   };
 }
+
+/* ---------- Ludothèque (/j/CODE) ---------- */
+export type LudoGame = 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos';
+export type LudoMode = 'duel' | 'equipes' | 'multi';
+export interface LudoSettings {
+  game: LudoGame;
+  mode: LudoMode;
+  players: number;
+  options: Record<string, unknown>;
+  visibility: 'prive' | 'public';
+  teamChat: boolean;
+  teamPlay: 'alterne' | 'libre';
+  time: number;
+  increment: number;
+  botLevel: 'facile' | 'moyen' | 'difficile';
+}
+export interface LudoSeat {
+  seat: number;
+  key: string | null;
+  name: string | null;
+  bot: boolean;
+  ready: boolean;
+  connected: boolean;
+  host: boolean;
+  team: 'A' | 'B' | null;
+  side: number | null;
+}
+export interface LudoState {
+  game: 'ludo';
+  code: string;
+  name: string;
+  phase: 'lobby' | 'playing' | 'finished';
+  settings: LudoSettings;
+  locked: boolean;
+  engine: { key: LudoGame; label: string; unit: 'side' | 'seat'; sides: string[] | null; modes: LudoMode[]; teamTalk: boolean; clock: boolean; variants: Record<string, string> | null };
+  seatCount: number;
+  seats: LudoSeat[];
+  lineup: { key: string; name: string; bot: boolean }[] | null;
+  spectators: { key: string; name: string; connected: boolean; host: boolean }[];
+  turn: { actor?: number; seat?: number | null; side?: number | null; name?: string; simultaneous?: boolean; roundOver?: boolean } | null;
+  clock: { left: number[]; running: number | null } | null;
+  serverNow: number;
+  startedAt: number | null;
+  drawOffer: number | null;
+  results: { reason: string; draw: boolean; winners: string[]; winnerLabel: string | null; ranked: boolean } | null;
+  matchId: string | null;
+  reactions: { id: string; at: number; name: string; emoji: string }[];
+  teamTalk: boolean;
+  log: { at: number; text: string }[];
+  hasBots: boolean;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  board: any;
+  chat: Record<string, ChatMsg[]>;
+  chatWrite: string[];
+  me: { key?: string; name?: string; role: string; isHost?: boolean; ready?: boolean; seat: number; actor?: number | null; team?: 'A' | 'B' | null; canAct?: boolean; voiceTeam?: boolean };
+}

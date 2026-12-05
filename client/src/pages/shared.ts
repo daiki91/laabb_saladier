@@ -1,8 +1,12 @@
 /** Jeux de société : salons multijoueurs en temps réel. */
-export type SocialKey = 'saladier' | 'assassin' | 'loupgarou' | 'imposteur' | 'pression' | 'defi';
+export type SocialKey = 'saladier' | 'assassin' | 'loupgarou' | 'imposteur' | 'pression' | 'defi' | 'ludo';
+/** Ludothèque : jeux de société classiques, dans un salon commun (/j/CODE). */
+export type LudoKey = 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos';
+export const LUDO_KEYS: LudoKey[] = ['echecs', 'dames', 'puissance4', 'bataille', 'dominos'];
+export const isLudo = (g: string): g is LudoKey => (LUDO_KEYS as string[]).includes(g);
 /** Jeux en solo : une personne contre le jeu, scores au classement solo. */
 export type SoloKey = 'motmystere' | 'pendu' | 'memoire';
-export type GameKey = SocialKey | SoloKey;
+export type GameKey = SocialKey | SoloKey | LudoKey;
 export const GAME_KEYS: SocialKey[] = ['pression', 'imposteur', 'loupgarou', 'assassin', 'saladier'];
 export const SOLO_KEYS: SoloKey[] = ['motmystere', 'pendu', 'memoire'];
 export const isSolo = (g: string): g is SoloKey => (SOLO_KEYS as string[]).includes(g);
@@ -16,8 +20,14 @@ export const GAME_PATH: Record<GameKey, string> = {
   motmystere: '/solo/mot-mystere',
   pendu: '/solo/pendu',
   memoire: '/solo/memoire',
+  ludo: '/ludotheque',
+  echecs: '/ludotheque#echecs',
+  dames: '/ludotheque#dames',
+  puissance4: '/ludotheque#puissance4',
+  bataille: '/ludotheque#bataille',
+  dominos: '/ludotheque#dominos',
 };
-export const ROOM_PATH: Record<SocialKey, string> = { saladier: '/r/', assassin: '/a/', loupgarou: '/l/', imposteur: '/i/', pression: '/p/', defi: '/m/' };
+export const ROOM_PATH: Record<SocialKey, string> = { saladier: '/r/', assassin: '/a/', loupgarou: '/l/', imposteur: '/i/', pression: '/p/', defi: '/m/', ludo: '/j/' };
 
 export const GAME_INFO: Record<GameKey, { name: string; icon: string; badge: string; tagline: string; players: string }> = {
   saladier: {
@@ -83,6 +93,18 @@ export const GAME_INFO: Record<GameKey, { name: string; icon: string; badge: str
     tagline: 'Retrouve toutes les paires avec le moins de coups possible.',
     players: '4×4, 5×4, 6×6 · 8 thèmes de cartes · solo, duel, coopération',
   },
+  ludo: {
+    name: 'La Ludothèque',
+    icon: '🎲',
+    badge: 'Nouveau',
+    tagline: 'Échecs, Dames, Puissance 4, Bataille navale, Dominos : en duel, en équipes de deux ou contre l’IA.',
+    players: '2 à 4 joueurs · salons privés ou publics · chat et vocal d’équipe',
+  },
+  echecs: { name: 'Échecs', icon: '♟️', badge: 'Stratégie', tagline: 'Le roi des jeux de stratégie : mat, pat, roque et pendule.', players: '2 joueurs ou 2 contre 2 (consultation) · 1 à 30 min · ELO' },
+  dames: { name: 'Dames', icon: '⚪', badge: 'Stratégie', tagline: 'Prises obligatoires, rafles et dames volantes.', players: '2 joueurs ou 2 contre 2 · internationale, brésilienne, anglaise' },
+  puissance4: { name: 'Puissance 4', icon: '🔴', badge: 'Affrontement', tagline: 'Aligne quatre jetons avant ton adversaire.', players: '2 joueurs ou 2 contre 2 · grille 7×6 ou personnalisée' },
+  bataille: { name: 'Bataille navale', icon: '🚢', badge: 'Affrontement', tagline: 'Place ta flotte en secret et coule celle de l’adversaire.', players: '2 joueurs ou 2 contre 2 (flotte commune) · grille 8 à 12' },
+  dominos: { name: 'Dominos', icon: '🁫', badge: 'Plateau', tagline: 'Pose tes dominos, bloque les autres, marque leurs points.', players: '2 à 4 joueurs · chacun pour soi ou 2 contre 2' },
 };
 
 /** Libellés des rôles (Assassin + Loup-Garou) pour l'historique. */
@@ -133,6 +155,7 @@ export interface LeaderRow {
   imposteur: number;
   pression: number;
   defi: number;
+  ludo: number;
 }
 
 export const fmtDay = (d: string) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });

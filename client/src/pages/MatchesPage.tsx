@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getJson } from '../api';
 import Shell from '../components/Shell';
-import { GAME_INFO, GAME_KEYS, ROLE_LABEL, SOLO_KEYS, fmtDateTime, fmtDay, fmtDuration, fmtSeconds, isSolo, type GameKey, type MatchRow } from './shared';
+import { GAME_INFO, GAME_KEYS, LUDO_KEYS, ROLE_LABEL, SOLO_KEYS, isLudo, fmtDateTime, fmtDay, fmtDuration, fmtSeconds, isSolo, type GameKey, type MatchRow } from './shared';
 
 const GRID_LEGEND = '🟥 bien placée · 🟡 mal placée · 🟦 absente';
 
@@ -128,6 +128,61 @@ interface MatchPlayer {
 interface MatchDetail {
   match: MatchRow & { details: Record<string, unknown> | null };
   players: MatchPlayer[];
+}
+
+/** Ludothèque : Échecs, Dames, Puissance 4, Bataille navale, Dominos. */
+function LudoDetail({ d }: { d: MatchDetail }) {
+  const det = (d.match.details ?? {}) as { mode?: string; reason?: string; time?: number; increment?: number; moves?: number; pgn?: string; variant?: string; grid?: string; size?: number; rounds?: number; scores?: number[]; shots?: number[] };
+  const mode = { duel: '1 contre 1', equipes: '2 contre 2', multi: 'Chacun pour soi' }[det.mode ?? ''] ?? det.mode;
+  return (
+    <div className="match-detail">
+      <div className="match-facts">
+        <span>🗓 {fmtDateTime(d.match.finishedAt)}</span>
+        <span>⏱ {fmtDuration(d.match.duration)}</span>
+        <span>
+          {GAME_INFO[d.match.game].icon} {GAME_INFO[d.match.game].name} · {mode}
+        </span>
+        {det.reason && <span>🏁 {det.reason}</span>}
+        {det.time ? <span>⏲ {det.time} min{det.increment ? ` + ${det.increment} s` : ''}</span> : null}
+        {det.moves !== undefined && <span>♟ {det.moves} coups</span>}
+        {det.variant && <span>📐 {det.variant}</span>}
+        {det.grid && <span>▦ {det.grid}</span>}
+        {det.rounds && <span>🁫 {det.rounds} manche(s) · {det.scores?.join(' – ')} pts</span>}
+      </div>
+      <table className="table ranking stack">
+        <thead>
+          <tr>
+            <th>Rang</th>
+            <th>Joueur</th>
+            <th>Camp</th>
+            <th>Résultat</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.players.map((p) => (
+            <tr key={p.key} className={p.result === 'win' ? 'winner' : ''}>
+              <td className="c-rank">
+                <span className={`rank r${p.rank ?? 0}`}>{p.rank ?? '–'}</span>
+              </td>
+              <td className="c-name">
+                <Link to={`/profil?name=${encodeURIComponent(p.name)}`}>
+                  <strong>{p.name}</strong>
+                </Link>
+              </td>
+              <td>{[p.team, p.role].filter(Boolean).join(' · ')}</td>
+              <td className="c-result">{p.result === 'win' ? <span className="ok">🏆 Victoire</span> : p.result === 'none' ? <span>🤝 Nulle</span> : <span className="muted">Défaite</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {det.pgn && (
+        <details className="cfg-more">
+          <summary>📜 Partie complète (notation française)</summary>
+          <p className="mono small">{det.pgn}</p>
+        </details>
+      )}
+    </div>
+  );
 }
 
 /** Défi mini-jeux (duel, groupe, coopération). */
@@ -282,6 +337,7 @@ function MatchRanking({ id }: { id: string }) {
   if (isSolo(d.match.game)) return <SoloDetail d={d} />;
   if (d.match.game === 'pression') return <PressionDetail d={d} />;
   if (d.match.game === 'defi') return <DefiDetail d={d} />;
+  if (isLudo(d.match.game)) return <LudoDetail d={d} />;
   const isAssassin = d.match.game !== 'saladier'; // jeux à rôles secrets
   const det = (d.match.details ?? {}) as {
     reason?: string;
@@ -455,7 +511,7 @@ export default function MatchesPage() {
             <button className={`chip family ${family === 'societe' ? 'on' : ''}`} onClick={() => setGame(null, 'societe')}>
               🎲 Société
             </button>
-            {GAME_KEYS.map((g) => (
+            {[...GAME_KEYS, ...LUDO_KEYS].map((g) => (
               <button key={g} className={`chip ${game === g ? 'on' : ''}`} onClick={() => setGame(g)}>
                 {GAME_INFO[g].icon} {GAME_INFO[g].name}
               </button>

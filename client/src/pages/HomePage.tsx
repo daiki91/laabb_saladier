@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { getJson } from '../api';
 import Shell from '../components/Shell';
 import { emit, getPseudo, savePseudo, saveToken } from '../socket';
-import { GAME_INFO, GAME_KEYS, GAME_PATH, ROOM_PATH, SOLO_KEYS, type SocialKey, type MatchRow, type LeaderRow, fmtDay } from './shared';
+import { GAME_INFO, GAME_KEYS, GAME_PATH, LUDO_KEYS, ROOM_PATH, SOLO_KEYS, type SocialKey, type MatchRow, type LeaderRow, fmtDay } from './shared';
 
 /** Rejoindre n'importe quelle partie COMLAAB avec un seul code. */
 export function UniversalJoin() {
@@ -22,6 +22,7 @@ export function UniversalJoin() {
       return setError(look.error ?? 'Code inconnu.');
     }
     const game = (look as unknown as { game: SocialKey }).game;
+    if (game === 'ludo') return nav(`/j/${code.trim().toUpperCase()}`); // mot de passe et choix spectateur sur la page du salon
     const res = await emit(game === 'saladier' ? 'room:join' : `${game}:join`, { code, name });
     setBusy(false);
     if (!res.ok || !res.code || !res.token) return setError(res.error ?? 'Erreur');
@@ -32,7 +33,7 @@ export function UniversalJoin() {
   return (
     <form className="card join-card" onSubmit={submit}>
       <h2>Rejoindre une partie</h2>
-      <p className="muted small">Saisis le code donné par ton ami : L’Imposteur, Loup-Garou, Assassin ou Saladier, le bon jeu s'ouvre tout seul.</p>
+      <p className="muted small">Saisis le code donné par ton ami : ludothèque, L’Imposteur, Loup-Garou, Assassin ou Saladier, le bon jeu s'ouvre tout seul.</p>
       <div className="join-row">
         <input
           className="code-input"
@@ -104,6 +105,21 @@ export default function HomePage() {
                 <p>{GAME_INFO[g].tagline}</p>
                 <span className="small muted">{GAME_INFO[g].players}</span>
               </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <div className="section-head">
+          <h2>🎲 La Ludothèque</h2>
+          <Link to="/ludotheque">Créer un salon →</Link>
+        </div>
+        <div className="solo-strip">
+          {LUDO_KEYS.map((g) => (
+            <Link key={g} to={`/ludotheque#${g}`} className={`solo-chip ludo-chip ${g}`}>
+              <span aria-hidden>{GAME_INFO[g].icon}</span>
+              <strong>{GAME_INFO[g].name}</strong>
             </Link>
           ))}
         </div>

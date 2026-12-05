@@ -28,6 +28,8 @@ import MemoirePage from './pages/solo/MemoirePage';
 import SettingsPage from './pages/SettingsPage';
 import MotDuJourPage from './pages/solo/MotDuJourPage';
 import DefiRoomPage from './pages/DefiRoomPage';
+import LudoHome from './pages/ludo/LudoHome';
+import LudoRoomPage from './pages/ludo/LudoRoomPage';
 import { applyPrefs, getPrefs } from './prefs';
 import './styles.css';
 
@@ -84,6 +86,8 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/solo/mot-mystere" element={<MotMysterePage />} />
         <Route path="/solo/mot-du-jour" element={<MotDuJourPage />} />
         <Route path="/m/:code" element={<DefiRoomPage />} />
+        <Route path="/ludotheque" element={<LudoHome />} />
+        <Route path="/j/:code" element={<LudoRoomPage />} />
         <Route path="/parametres" element={<SettingsPage />} />
         <Route path="/solo/pendu" element={<PenduPage />} />
         <Route path="/solo/memoire" element={<MemoirePage />} />

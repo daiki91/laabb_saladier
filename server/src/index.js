@@ -18,6 +18,7 @@ const auth = await import('./auth.js');
 const monitoring = await import('./monitoring.js');
 const matches = await import('./matches.js');
 const solo = await import('./solo.js');
+const ludoApi = await import('./ludo/api.js');
 const progress = await import('./progress.js');
 const { assassinRooms, werewolfRooms, imposterRooms } = await import('./registry.js');
 const voice = await import('./voice.js');
@@ -52,6 +53,7 @@ app.use('/api', matches.router);
 app.use('/api', solo.router);
 // Profil : XP, niveaux, succès, séries
 app.use('/api', progress.router);
+app.use('/api', ludoApi.router);
 
 // Récapitulatif d'une partie terminée : lien signé vers Neon Object Storage
 app.get('/api/games/:id/recap', async (req, res) => {

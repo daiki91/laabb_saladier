@@ -8,6 +8,7 @@ import { GAME_INFO, type GameKey, type LeaderRow } from './shared';
 
 /** Jeux jouables en ligne, dans l'ordre où on les propose. */
 const ONLINE_GAMES: { key: GameKey; to: string; badge: string; line: string; voice: string }[] = [
+  { key: 'ludo', to: '/ludotheque', badge: 'Nouveau', line: 'Échecs, Dames, Puissance 4, Bataille navale, Dominos : 1 contre 1 ou 2 contre 2.', voice: 'Chat et vocal d’équipe privés entre partenaires (sauf aux dominos)' },
   { key: 'pression', to: '/pression', badge: 'Nouveau', line: 'Une lettre chacun, bluff et contestations.', voice: 'Vocal ouvert pour mettre la pression · canal spectateurs pour les éliminés' },
   { key: 'imposteur', to: '/imposteur', badge: 'Nouveau', line: 'Bluff, déduction et mots secrets.', voice: 'Micros coupés pendant le vote · canal spectateurs pour les éliminés' },
   { key: 'loupgarou', to: '/loupgarou', badge: 'En ligne', line: 'Villageois contre loups-garous.', voice: 'Tanière privée pour les loups la nuit · cimetière pour les morts' },

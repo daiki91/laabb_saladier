@@ -60,7 +60,8 @@ const wrap = (fn) => (req, res) =>
   });
 
 /** Deux familles : jeux de société (salons multijoueurs) et jeux en solo. */
-export const SOCIAL_GAMES = ['pression', 'imposteur', 'loupgarou', 'assassin', 'saladier', 'defi'];
+export const LUDO_GAMES = ['echecs', 'dames', 'puissance4', 'bataille', 'dominos'];
+export const SOCIAL_GAMES = ['pression', 'imposteur', 'loupgarou', 'assassin', 'saladier', 'defi', ...LUDO_GAMES];
 export const SOLO_GAMES = ['motmystere', 'pendu', 'memoire'];
 const GAMES = new Set([...SOCIAL_GAMES, ...SOLO_GAMES]);
 const familyGames = (f) => (f === 'solo' ? SOLO_GAMES : f === 'societe' ? SOCIAL_GAMES : null);
@@ -145,6 +146,7 @@ router.get(
               count(*) FILTER (WHERE m.game = 'imposteur')::int AS imposteur,
               count(*) FILTER (WHERE m.game = 'pression')::int AS pression,
               count(*) FILTER (WHERE m.game = 'defi')::int AS defi,
+              count(*) FILTER (WHERE m.game = ANY($4))::int AS ludo,
               max(m.finished_at) AS "lastPlayed"
          FROM match_players p JOIN matches m ON m.id = p.match_id
         WHERE m.status = 'finished'
@@ -154,7 +156,7 @@ router.get(
         GROUP BY p.name_key
         ORDER BY wins DESC, points DESC, played ASC
         LIMIT 300`,
-      [game, keys, SOCIAL_GAMES],
+      [game, keys, SOCIAL_GAMES, LUDO_GAMES],
     );
     res.json({
       database: db.enabled,

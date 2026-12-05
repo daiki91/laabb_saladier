@@ -4,7 +4,8 @@ import { WerewolfRoom } from './werewolf.js';
 import { ImposterRoom } from './imposter.js';
 import { PressionRoom } from './pression.js';
 import { DefiRoom } from './defi.js';
-import { assassinRooms, werewolfRooms, imposterRooms, pressionRooms, defiRooms, gameOfCode, cleanCode } from './registry.js';
+import { LudoRoom } from './ludo/room.js';
+import { assassinRooms, werewolfRooms, imposterRooms, pressionRooms, defiRooms, ludoRooms, gameOfCode, cleanCode } from './registry.js';
 import { setupVoice, syncVoice, leaveVoice } from './voice.js';
 import { setupSolo } from './solo.js';
 import * as auth from './auth.js';
@@ -145,6 +146,31 @@ const D_ADMIN = {
   'game:restart': (room) => room.restart(),
 };
 
+const L_PLAYER = {
+  ready: (room, m, p) => room.setReady(m.key, p?.ready !== false),
+  sit: (room, m, p) => room.sit(m.key, p?.seat),
+  stand: (room, m) => room.standUp(m.key),
+  play: (room, m, p) => room.play(m.key, p ?? {}),
+  resign: (room, m) => room.resign(m.key),
+  'draw:offer': (room, m) => room.offerDraw(m.key),
+  'draw:decline': (room, m) => room.declineDraw(m.key),
+  react: (room, m, p) => room.react(m.key, p?.emoji),
+  'voice:team': (room, m, p) => room.setVoiceTeam(m.key, p?.on),
+  chat: (room, m, p) => room.sendChat(m.key, p?.channel, p?.text),
+};
+
+const L_ADMIN = {
+  ...L_PLAYER,
+  'settings:update': (room, _m, p) => room.updateSettings(p),
+  'player:kick': (room, _m, p) => kickFrom(room, p?.key),
+  'host:transfer': (room, _m, p) => room.transferHost(p?.key),
+  'seats:swap': (room, _m, p) => room.swapSeats(p?.a, p?.b),
+  'bot:add': (room, _m, p) => room.addBot(p?.seat),
+  'bot:remove': (room, _m, p) => room.removeBot(p?.key),
+  'game:start': (room) => room.start(),
+  'game:restart': (room) => room.restart(),
+};
+
 function kickFrom(room, key) {
   const kicked = room.kick(key);
   for (const s of room.sockets) {
@@ -162,6 +188,7 @@ const ROLE_GAMES = [
   { prefix: 'imposteur', label: 'L’Imposteur', Room: ImposterRoom, rooms: imposterRooms, player: I_PLAYER, admin: I_ADMIN },
   { prefix: 'pression', label: 'Le Mot sous Pression', Room: PressionRoom, rooms: pressionRooms, player: P_PLAYER, admin: P_ADMIN },
   { prefix: 'defi', label: 'Défi mini-jeux', Room: DefiRoom, rooms: defiRooms, player: D_PLAYER, admin: D_ADMIN },
+  { prefix: 'ludo', label: 'Ludothèque', Room: LudoRoom, rooms: ludoRooms, player: L_PLAYER, admin: L_ADMIN },
 ];
 
 function registerRoleGame(socket, g) {
@@ -181,10 +208,10 @@ function registerRoleGame(socket, g) {
   );
   socket.on(
     `${g.prefix}:join`,
-    safe(({ code, name }) => {
+    safe(({ code, name, password, spectate }) => {
       const room = find(code);
       if (!room) throw new GameError(`Aucun salon ${g.label} avec ce code.`);
-      const member = room.join(name);
+      const member = room.join(name, { password, spectate });
       attach(socket, room, member);
       return { code: room.code, token: member.token };
     }),

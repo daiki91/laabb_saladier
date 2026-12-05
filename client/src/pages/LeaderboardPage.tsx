@@ -116,7 +116,7 @@ function SoloLeaderboard({ tab, setTab }: { tab: SoloTab; setTab: (t: SoloTab) =
   );
 }
 
-type Tab = 'general' | 'saladier' | 'assassin' | 'loupgarou' | 'imposteur' | 'pression' | 'amis';
+type Tab = 'general' | 'saladier' | 'assassin' | 'loupgarou' | 'imposteur' | 'pression' | 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos' | 'amis';
 const TABS: { key: Tab; label: string }[] = [
   { key: 'general', label: '🌍 Général COMLAAB' },
   { key: 'saladier', label: '🥗 Saladier' },
@@ -124,6 +124,11 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'loupgarou', label: '🐺 Loup-Garou' },
   { key: 'imposteur', label: '🕵️ L’Imposteur' },
   { key: 'pression', label: '🔥 Mot sous Pression' },
+  { key: 'echecs', label: '♟️ Échecs' },
+  { key: 'dames', label: '⚪ Dames' },
+  { key: 'puissance4', label: '🔴 Puissance 4' },
+  { key: 'bataille', label: '🚢 Bataille navale' },
+  { key: 'dominos', label: '🁫 Dominos' },
   { key: 'amis', label: '🤝 Entre amis' },
 ];
 
@@ -141,7 +146,7 @@ export default function LeaderboardPage() {
     if (family === 'solo') return;
     if (tab === 'amis' && !friendsOf) return setRows([]);
     setRows(null);
-    const q = tab === 'saladier' || tab === 'assassin' || tab === 'loupgarou' || tab === 'imposteur' || tab === 'pression' ? `?game=${tab}` : tab === 'amis' ? `?friendsOf=${encodeURIComponent(friendsOf)}` : '';
+    const q = tab !== 'general' && tab !== 'amis' ? `?game=${tab}` : tab === 'amis' ? `?friendsOf=${encodeURIComponent(friendsOf)}` : '';
     getJson<{ database: boolean; players: LeaderRow[] }>(`/api/leaderboard${q}`)
       .then((r) => {
         setRows(r.players);

@@ -8,6 +8,7 @@ export const werewolfRooms = new Map();
 export const imposterRooms = new Map();
 export const pressionRooms = new Map();
 export const defiRooms = new Map();
+export const ludoRooms = new Map();
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sans 0/O, 1/I
 
@@ -15,7 +16,7 @@ export function newCode() {
   let code;
   do {
     code = Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
-  } while (saladierRooms.has(code) || assassinRooms.has(code) || werewolfRooms.has(code) || imposterRooms.has(code) || pressionRooms.has(code) || defiRooms.has(code));
+  } while (saladierRooms.has(code) || assassinRooms.has(code) || werewolfRooms.has(code) || imposterRooms.has(code) || pressionRooms.has(code) || defiRooms.has(code) || ludoRooms.has(code));
   return code;
 }
 
@@ -30,5 +31,6 @@ export function gameOfCode(code) {
   if (imposterRooms.has(c)) return 'imposteur';
   if (pressionRooms.has(c)) return 'pression';
   if (defiRooms.has(c)) return 'defi';
+  if (ludoRooms.has(c)) return 'ludo';
   return null;
 }
