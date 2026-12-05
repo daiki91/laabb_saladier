@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { LudoGame, LudoMode, LudoSettings } from '../../types';
 import { GAME_INFO } from '../shared';
-import { DEFAULT_SETTINGS, GAME_MODES, GAME_OPTIONS, HAS_CLOCK, LUDO_GAMES, MODE_INFO, TEAM_RULE, TEAM_TALK, summaryOf } from './catalog';
+import { DEFAULT_SETTINGS, GAME_MODES, GAME_OPTIONS, HAS_CLOCK, LUDO_GAMES, MAX_PLAYERS, MODE_INFO, NO_BOT, TEAM_RULE, TEAM_TALK, TURN_TIMER, summaryOf, type OptionDef } from './catalog';
 
 export const DEFAULT_OPTIONS: Record<LudoGame, Record<string, unknown>> = {
   echecs: { color: 'hasard' },
@@ -9,6 +9,14 @@ export const DEFAULT_OPTIONS: Record<LudoGame, Record<string, unknown>> = {
   puissance4: { grid: 'classique', align: 4, first: 'hasard' },
   bataille: { size: 10, fleet: 'classique', replay: false, touching: false },
   dominos: { variant: 'pioche', target: 100, hand: 7 },
+  backgammon: { match: 3 },
+  chevaux: { speed: 'classique', exit: 'six', captures: true, safe: true },
+  scrabble: { lang: 'fr', variant: 'classique' },
+  couleurs: { target: 0, stack: false, drawPlay: true },
+  rami: { opening: 51, rounds: 1 },
+  rummikub: { opening: 30 },
+  dessin: { rounds: 2, time: 80, hints: true },
+  quiz: { format: 'classique', category: 'mix', time: 15 },
 };
 
 export function withDefaults(s: Partial<LudoSettings> & { game?: LudoGame }): LudoSettings {
@@ -54,7 +62,7 @@ export default function LudoConfig({
   }
 
   const modes = GAME_MODES[s.game];
-  const opts = GAME_OPTIONS[s.game].filter((o) => !(o.key === 'align' && s.options.grid !== 'grande') && !(s.game === 'dominos' && o.key === 'hand' && (s.mode === 'equipes' || s.players >= 4)));
+  const opts = ((GAME_OPTIONS as Record<string, OptionDef[]>)[s.game] ?? []).filter((o) => !(o.key === 'align' && s.options.grid !== 'grande') && !(s.game === 'dominos' && o.key === 'hand' && (s.mode === 'equipes' || s.players >= 4)));
   const dominos4 = s.game === 'dominos' && (s.mode === 'equipes' || (s.mode === 'multi' && s.players >= 4));
 
   return (
@@ -91,7 +99,7 @@ export default function LudoConfig({
           <div>
             <span className="field-label">Joueurs</span>
             <div className="chips">
-              {[3, 4].map((n) => (
+              {Array.from({ length: MAX_PLAYERS[s.game] - 2 }, (_, i) => i + 3).map((n) => (
                 <button key={n} type="button" className={`chip ${s.players === n ? 'on' : ''}`} onClick={() => set({ players: n })}>
                   {n} joueurs
                 </button>
@@ -164,6 +172,21 @@ export default function LudoConfig({
         </div>
       )}
 
+      {TURN_TIMER[s.game] && (
+        <div className="cfg-row">
+          <div>
+            <span className="field-label">Temps par tour</span>
+            <div className="chips">
+              {[0, 30, 60, 90, 120].map((t) => (
+                <button key={t} type="button" className={`chip ${s.turnTime === t ? 'on' : ''}`} onClick={() => set({ turnTime: t })}>
+                  {t ? `${t} s` : 'Illimité'}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {opts.length > 0 && (
         <div className="cfg-grid">
           {opts.map((o) => (
@@ -208,6 +231,17 @@ export default function LudoConfig({
             {usePassword && <input value={password} onChange={(e) => setPassword(e.target.value)} maxLength={30} placeholder={locked ? 'Inchangé (laisser vide)' : 'Mot de passe du salon'} />}
           </div>
           <div>
+            <span className="field-label">Absence d’un joueur pendant la partie</span>
+            <div className="chips">
+              {[2, 5, 10, 30, 0].map((m) => (
+                <button key={m} type="button" className={`chip ${s.absence === m ? 'on' : ''}`} onClick={() => set({ absence: m })}>
+                  {m ? `${m} min` : 'Attendre'}
+                </button>
+              ))}
+            </div>
+            <small className="muted">Passé ce délai : forfait en duel, une IA joue à sa place à plusieurs.</small>
+          </div>
+          {!NO_BOT[s.game] && <div>
             <span className="field-label">Niveau de l’IA d’entraînement</span>
             <div className="chips">
               {(['facile', 'moyen', 'difficile'] as const).map((l) => (
@@ -217,7 +251,7 @@ export default function LudoConfig({
               ))}
             </div>
             <small className="muted">Les parties avec une IA ne sont pas classées.</small>
-          </div>
+          </div>}
         </div>
       </details>
 
@@ -230,7 +264,7 @@ export default function LudoConfig({
       <button className="btn primary big" disabled={busy} onClick={() => onSubmit(s, !usePassword ? '' : password.trim() ? password.trim() : locked ? null : '')}>
         {submitLabel}
       </button>
-      {onSecondary && secondaryLabel && (
+      {onSecondary && secondaryLabel && !NO_BOT[s.game] && (
         <button className="btn light" disabled={busy} onClick={() => onSecondary(s)}>
           {secondaryLabel(s)}
         </button>

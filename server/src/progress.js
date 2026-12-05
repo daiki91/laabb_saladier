@@ -3,6 +3,7 @@ import * as db from './db.js';
 import { normalize } from './game.js';
 import { SOLO_GAMES } from './matches.js';
 import { streaksOf } from './solo.js';
+import { rewardsOf } from './ludo/parcours.js';
 
 /*
  * PROGRESSION — XP de profil, niveaux, succès et statistiques personnelles.
@@ -32,7 +33,12 @@ const BADGES = [
   { key: 'memoire_or', icon: '🧠', label: 'Mémoire d’or', desc: 'Terminer 10 grilles expert', target: 10, of: (s) => s.memoryExpert },
   { key: 'bluffeur', icon: '⚔️', label: 'Fin limier', desc: 'Réussir 5 contestations au Mot sous Pression', target: 5, of: (s) => s.challengesWon },
   { key: 'sociable', icon: '🎲', label: 'Sociable', desc: 'Jouer 10 parties de jeux de société', target: 10, of: (s) => s.social },
+  { key: 'ludophile', icon: '🧩', label: 'Ludophile', desc: 'Jouer à 8 jeux différents de la ludothèque', target: 8, of: (s) => LUDO.filter((g) => s.byGame[g]).length },
+  { key: 'champion_tournoi', icon: '🏆', label: 'Champion', desc: 'Remporter un tournoi', target: 1, of: (s) => s.rewardBadges.filter((b) => b === 'champion_tournoi').length },
+  { key: 'roi_soiree', icon: '🎉', label: 'Roi de la soirée', desc: 'Finir premier d’une soirée jeux', target: 1, of: (s) => s.rewardBadges.filter((b) => b === 'roi_soiree').length },
+  { key: 'explorateur', icon: '🗺️', label: 'Explorateur', desc: 'Terminer 3 parcours', target: 3, of: (s) => s.journeys },
 ];
+const LUDO = ['echecs', 'dames', 'puissance4', 'bataille', 'dominos', 'backgammon', 'chevaux', 'scrabble', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
 
 export const router = express.Router();
 
@@ -68,6 +74,9 @@ router.get('/players/:name/progress', async (req, res) => {
       if (r.game === 'pression') s.challengesWon += Number(r.stats?.challengesWon) || 0;
     }
     s.daily = streaksOf(dailyDays);
+    // Récompenses des parcours, tournois et soirées
+    const rw = db.enabled ? await rewardsOf(key) : { xp: 0, coins: 0, list: [] };
+    s.xp += rw.xp;
     const lv = levelOf(s.xp);
     res.json({
       database: db.enabled,
@@ -79,7 +88,12 @@ router.get('/players/:name/progress', async (req, res) => {
       winRate: s.played ? Math.round((100 * s.wins) / s.played) : 0,
       daily: s.daily,
       byGame: s.byGame,
+      coins: rw.coins,
+      titles: rw.list.filter((r) => r.title).map((r) => ({ title: r.title, source: r.source, at: r.at })),
+      rewards: rw.list.slice(0, 20),
       badges: BADGES.map((b) => {
+        s.rewardBadges = rw.list.map((r) => r.badge).filter(Boolean);
+        s.journeys = rw.list.filter((r) => r.source.startsWith('parcours:')).length;
         const v = b.of(s);
         return { key: b.key, icon: b.icon, label: b.label, desc: b.desc, target: b.target, progress: Math.min(v, b.target), got: v >= b.target };
       }),

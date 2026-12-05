@@ -17,7 +17,8 @@ classements général / par jeu / entre amis. Logo : `images/logo_comlaab.PNG` (
 | Saladier : créer / rejoindre | `/saladier` → salon `/r/CODE` |
 | Assassin : créer / rejoindre | `/assassin` → salon `/a/CODE` |
 | Loup-Garou : créer / rejoindre | `/loupgarou` → salon `/l/CODE` |
-| Ludothèque : Échecs, Dames, Puissance 4, Bataille navale, Dominos | `/ludotheque`, `/j/CODE` |
+| Ludothèque : 13 jeux de société | `/ludotheque`, `/j/CODE` |
+| Tournois, soirées jeux, parcours | `/tournois`, `/soirees`, `/parcours` |
 | Mini-jeux, Mot du jour, défis entre amis | `/solo`, `/solo/mot-du-jour`, `/m/CODE` |
 | Paramètres de jeu (thème, accessibilité, son) | `/parametres` |
 | Historique des parties (classement de chaque partie) | `/historique` |
@@ -77,31 +78,58 @@ rappel quotidien. Les réglages sont gardés dans le navigateur.
 
 ## La Ludothèque (`/ludotheque` → salon `/j/CODE`)
 
-Les jeux de société classiques, dans un salon commun : **Échecs, Dames, Puissance 4, Bataille navale, Dominos**.
-Le serveur est l'arbitre (`server/src/ludo/`) : il valide chaque coup, garde les secrets (flottes, mains de dominos)
-et décide de la victoire ; le navigateur ne fait qu'afficher le plateau et envoyer les actions.
+Treize jeux de société dans un salon commun. Le serveur est l'arbitre (`server/src/ludo/`) : chaque jeu a **son propre moteur
+de règles** (options, setup, act, view, result, IA) ; le salon commun gère sièges, équipes, chat, vocal, pendules, IA et sauvegarde.
+Les informations privées (mains, chevalets, flottes, mot à dessiner, bonne réponse du quiz) ne sont jamais envoyées aux autres joueurs.
 
-| Jeu | Modes | Options |
-| --- | --- | --- |
-| ♟️ Échecs | 1 c 1, 2 c 2 (consultation) | couleur de l'hôte, pendule 1 à 30 min + incrément ; roque, prise en passant, promotion, mat, pat, nulle (répétition, 50 coups, matériel), notation française |
-| ⚪ Dames | 1 c 1, 2 c 2 | internationale 10×10 (dames volantes, prise majoritaire), brésilienne 8×8, anglaise 8×8 ; prise obligatoire ou facultative ; pendule |
-| 🔴 Puissance 4 | 1 c 1, 2 c 2 | grille classique 7×6, petite 6×5, grande 9×7 (aligner 4 ou 5), premier joueur |
-| 🚢 Bataille navale | 1 c 1, 2 c 2 (flotte commune) | grille 8/10/12, flotte rapide/classique/grande, rejouer si touché, navires collés ou non ; placement manuel ou au hasard |
-| 🁫 Dominos | 1 c 1, 3–4 chacun pour soi, 2 c 2 (partenaires) | avec pioche ou bloqué (imposé à 4), score cible 50/100/150 ou une manche, 5 ou 7 dominos |
+| Catégorie | Jeu | Modes | Points clés |
+| --- | --- | --- | --- |
+| Stratégie | ♟️ Échecs | 1c1, 2c2 (consultation) | règles complètes, pendule, notation française, ELO |
+| Stratégie | ⚪ Dames | 1c1, 2c2 | internationale, brésilienne, anglaise ; prise majoritaire, dames volantes |
+| Affrontement | 🔴 Puissance 4 · 🚢 Bataille navale | 1c1, 2c2 | grilles personnalisées ; flotte secrète |
+| Plateau | 🎲 Backgammon | 1c1 | 2 dés, doubles, barre, blocage, sortie, « maximum de dés », gammon ; match en 1/3/5/7 points, pendule, temps par tour |
+| Plateau | 🐎 Ludo / Petits chevaux | 2–4, 2c2 | sortie sur 6 (ou 6 et 1), captures, cases protégées, nombre exact, mode rapide |
+| Plateau | 🔠 Scrabble | 2–4 | dictionnaire FR/EN **vérifié par le serveur**, cases bonus, scrabble +50, échange, passe, historique, temps par tour ; variantes libre et défi |
+| Plateau | 🁫 Dominos | 2–4, 2c2 | pioche ou bloqué, score cible |
+| Cartes | 🃏 Couleurs (règles type UNO) | 2–8 | +2, +4, inversion, passe, joker, « Dernière carte ! » et « Contre ! », cumul en option, 200/500 points |
+| Cartes | 🂡 Rami | 2–4 | pioche/défausse, séries et suites, jokers, ouverture 51 (réglable), plusieurs manches |
+| Cartes | 🀄 Rummikub | 2–4 | réorganisation de la table validée par le serveur, première pose 30 (réglable) |
+| Créatif | ✏️ Dessiner et deviner | 2–8, 2c2 | traits en direct, crayon/gomme/couleurs/taille/annuler/effacer, 3 mots au choix, indices ; **le mot ne quitte jamais le serveur** |
+| Quiz | ❓ Quiz en duel | 2–4, 2c2 | 8 catégories (dont Afrique et Sénégal), classique 10, rapide 5, vitesse, survie |
 
-- **Salons** : privé (code / lien / WhatsApp) ou public (liste des salons ouverts), mot de passe facultatif, spectateurs,
-  changement de place, l'hôte compose les équipes (⇅), revanche avec camps inversés, réactions en émojis, journal.
-- **Discuter avec son coéquipier** : en 2 contre 2, chaque équipe a un **chat privé** et peut passer en **vocal d'équipe**
-  (canal WebRTC séparé, contrôlé par le serveur : l'équipe adverse ne voit ni n'entend rien). Seulement dans les jeux où se concerter
-  n'est pas tricher (échecs en consultation, dames, Puissance 4, bataille navale). **Jamais aux dominos**, où parler de son jeu
-  est interdit. L'hôte peut aussi choisir « chacun réfléchit seul ». En relais, les partenaires jouent un coup chacun.
-- **IA d'entraînement** (facile / moyenne / difficile) pour remplir une place : partie non classée.
-- **Classement ELO** par jeu (duels classés, sans IA) avec ligues Bronze, Argent (1100), Or (1250), Diamant (1400), filtre « Entre amis ».
-  Les parties vont dans l'historique commun (famille « Société »), avec le détail des coups aux échecs.
-- API : `GET /api/ludo/rooms`, `GET /api/ludo/ratings?game=&friendsOf=`, `GET /api/ludo/player/:name`.
-  Socket.IO : `ludo:create|join|resume|action` (actions : `sit`, `stand`, `ready`, `play`, `resign`, `draw:offer`, `draw:decline`,
-  `react`, `voice:team`, `chat` ; hôte : `settings:update`, `seats:swap`, `bot:add`, `bot:remove`, `player:kick`, `game:start`, `game:restart`).
-- Ajouter un jeu : un moteur dans `server/src/ludo/` (options, setup, act, view, result, bot) + une ligne dans `ludo/index.js` + un plateau dans `client/src/pages/ludo/boards.tsx`.
+### Parties sauvegardées (PostgreSQL)
+
+- Après **chaque action validée**, dans une transaction : l'action est ajoutée à l'historique immuable `ludo_actions`
+  (version + identifiant unique : un double envoi n'est jamais rejoué), puis l'instantané complet du salon remplace le
+  précédent dans `ludo_rooms` (uniquement s'il est plus récent). La diffusion aux joueurs a lieu après la transaction.
+- **Au démarrage**, les salons actifs sont rechargés depuis la base. Une partie en cours est mise en pause : elle reprend toute
+  seule quand tous les joueurs sont revenus (ou quand l'hôte relance). Les pendules ne tournent pas pendant la coupure.
+- Toutes les échéances (pendules, temps par tour, questions, dessins) sont des horodatages : les minuteurs sont recréés au chargement.
+- Déconnexions : un joueur qui part n'a pas perdu. Après le délai choisi (2, 5, 10, 30 min ou jamais) : forfait en duel, IA
+  remplaçante à plusieurs. Hôte absent plus d'une minute : le rôle passe à un joueur connecté. Tout le monde parti : partie
+  conservée en pause (7 jours). Pause et reprise manuelles par l'hôte.
+- « Mes parties sauvegardées » dans la Ludothèque (`GET /api/ludo/mine`).
+
+### Événements
+
+- **Tournois privés** (`/tournois`) : élimination directe (exemptions), double élimination, championnat, poules + phase finale,
+  en individuel ou par équipes de deux ; 1 ou 2 manches gagnantes ; inscription libre ou sur invitation, liste d'attente,
+  remplacement avant le départ, départ à l'heure prévue. Le système crée les salons des rencontres (places réservées, départ
+  automatique), récupère les résultats **du moteur de jeu**, qualifie, déclare le champion et enregistre classement, historique,
+  XP, badge et titre. Forfaits (organisateur, ou absence de 10 min), notifications en direct, palmarès, revanche des finalistes.
+- **Soirées jeux** (`/soirees`, salon `/s/CODE`) : programme horodaté de plusieurs jeux, mode individuel ou par équipes, barème
+  personnalisable (1er 100, 2e 70, 3e 50, participation 20, duel 100/40), votes pour le prochain jeu, pause, remplacement d'un jeu
+  non commencé, co-organisateur qui reprend la main, chat et vocal communs, classement après chaque partie, résumé partageable
+  (`/soiree/CODE/resume`). Sauvegardée comme les salons.
+- **Parcours** (`/parcours`) : découverte (« Maître des jeux »), expert, duo (épreuves réussies ensemble, dans la même partie),
+  compétitif (classement au temps), thématiques (vocabulaire, cartes, culture générale, jeux africains). Étapes vérifiées par le
+  serveur à partir de l'historique, progression sauvegardée (`journey_progress`), récompenses (XP, pièces, badges, titres) dans `rewards`.
+
+### API et événements Socket.IO
+
+- REST : `/api/ludo/rooms`, `/api/ludo/mine`, `/api/ludo/ratings`, `/api/tournois…`, `/api/soirees…`, `/api/parcours…`.
+- Socket.IO : `ludo:create|join|resume|action`, `ludo:draw` (traits), `soiree:create|join|resume|action`, `tournoi:watch` → `tournoi:update`.
+- Ajouter un jeu : un moteur dans `server/src/ludo/` + une ligne dans `ludo/index.js` + un plateau dans `client/src/pages/ludo/boards*.tsx`.
 
 ## Le Mot sous Pression (`/pression` → salon `/p/CODE`)
 
@@ -181,8 +209,10 @@ chez tous les récepteurs.
 
 Technique : WebRTC pair à pair (Opus, annulation d'écho), signalisation Socket.IO (`voice:join`, `voice:leave`, `voice:signal`,
 `voice:state`, `voice:roster`). Le micro exige **HTTPS** (ou `localhost`) : en test sur le Wi-Fi local via `http://192.168…`,
-on peut écouter mais pas parler. Configure un serveur **TURN** en production (`TURN_URL`… dans `.env`). Au-delà d'une dizaine
-de personnes dans un même canal, remplacer le maillage par un SFU (LiveKit, mediasoup) : les règles de canaux restent les mêmes.
+on peut écouter mais pas parler. Si le navigateur bloque la lecture automatique, ouvrir le panneau vocal et cliquer sur
+**Activer le son**. Configure un serveur **TURN** en production (`TURN_URL`… dans `.env`) pour les réseaux qui bloquent les
+connexions directes. Au-delà d'une dizaine de personnes dans un même canal, remplacer le maillage par un SFU (LiveKit, mediasoup) :
+les règles de canaux restent les mêmes.
 
 ## Assassin
 

@@ -12,13 +12,16 @@ const { default: express } = await import('express');
 const { Server } = await import('socket.io');
 const db = await import('./db.js');
 const { loadPairHistory, rooms } = await import('./game.js');
-const { setupSockets } = await import('./sockets.js');
+const { setupSockets, restorePersisted } = await import('./sockets.js');
 const storage = await import('./storage.js');
 const auth = await import('./auth.js');
 const monitoring = await import('./monitoring.js');
 const matches = await import('./matches.js');
 const solo = await import('./solo.js');
 const ludoApi = await import('./ludo/api.js');
+const tournois = await import('./ludo/tournaments.js');
+const soirees = await import('./ludo/soirees.js');
+const parcours = await import('./ludo/parcours.js');
 const progress = await import('./progress.js');
 const { assassinRooms, werewolfRooms, imposterRooms } = await import('./registry.js');
 const voice = await import('./voice.js');
@@ -54,6 +57,9 @@ app.use('/api', solo.router);
 // Profil : XP, niveaux, succès, séries
 app.use('/api', progress.router);
 app.use('/api', ludoApi.router);
+app.use('/api', tournois.router);
+app.use('/api', soirees.router);
+app.use('/api', parcours.router);
 
 // Récapitulatif d'une partie terminée : lien signé vers Neon Object Storage
 app.get('/api/games/:id/recap', async (req, res) => {
@@ -121,6 +127,7 @@ await storage.check();
 dictionary.warmUp(); // ~1 s : dictionnaire français du Mot sous Pression
 console.log(auth.enabled ? `[auth] Neon Auth actif : ${auth.publicUrl}` : '[auth] Neon Auth non configuré : création de salon sans compte.');
 setupSockets(io);
+await restorePersisted().catch((err) => console.error('[reprise] échec :', err.message));
 
 server.listen(PORT, () => {
   console.log(`[serveur] COMLAAB sur http://localhost:${PORT}`);

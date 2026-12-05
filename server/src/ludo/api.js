@@ -3,6 +3,7 @@ import * as db from '../db.js';
 import { friendKeys } from '../matches.js';
 import { ludoRooms } from '../registry.js';
 import { LUDO_ENGINES, LUDO_KEYS } from './index.js';
+import { roomsOf } from './persist.js';
 
 /*
  * API de la ludothèque : salons publics ouverts, et classement ELO par jeu (duels classés uniquement,
@@ -108,5 +109,40 @@ router.get(
       out[g] = r ? { elo: r.elo, played: r.played, wins: r.wins, league: r.league, rank: r.rank } : { elo: START, played: 0, wins: 0, league: leagueOf(START), rank: null };
     }
     res.json({ key, games: out });
+  }),
+);
+
+/** « Mes parties sauvegardées » : salons d'un joueur (en cours, en pause, terminés récemment). */
+router.get(
+  '/ludo/mine',
+  wrap(async (req, res) => {
+    const key = normalize(req.query.name);
+    const codes = String(req.query.codes ?? '')
+      .split(',')
+      .map((c) => c.trim().toUpperCase())
+      .filter(Boolean)
+      .slice(0, 40);
+    const seen = new Map();
+    const push = (room) => {
+      if (!room || seen.has(room.code)) return;
+      const me = room.members.get(key);
+      const seat = me ? room.seatOf(key) : -1;
+      seen.set(room.code, {
+        ...room.listing(),
+        version: room.version,
+        updatedAt: room.lastActivity,
+        mySeat: seat,
+        turn: room.phase === 'playing' && !room.paused && room.lineup ? room.publicView().turn : null,
+        results: room.phase === 'finished' ? { winnerLabel: room.results?.winnerLabel ?? null, reason: room.results?.reason } : null,
+        meta: room.meta ? { tournament: room.meta.tournament ?? null, soiree: room.meta.soiree ?? null } : null,
+      });
+    };
+    for (const c of codes) push(ludoRooms.get(c));
+    if (key) {
+      for (const r of await roomsOf(key)) push(ludoRooms.get(r.code));
+      for (const room of ludoRooms.values()) if (room.members.has(key)) push(room);
+    }
+    const order = { playing: 0, lobby: 1, finished: 2 };
+    res.json({ rooms: [...seen.values()].sort((a, b) => order[a.phase] - order[b.phase] || b.updatedAt - a.updatedAt).slice(0, 30) });
   }),
 );

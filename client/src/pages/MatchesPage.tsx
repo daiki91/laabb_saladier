@@ -130,6 +130,55 @@ interface MatchDetail {
   players: MatchPlayer[];
 }
 
+/** Tournoi ou soirée jeux : classement final. */
+function EventDetail({ d }: { d: MatchDetail }) {
+  const det = (d.match.details ?? {}) as { game?: string; format?: string; participants?: number; program?: { title: string; status: string }[] };
+  return (
+    <div className="match-detail">
+      <div className="match-facts">
+        <span>🗓 {fmtDateTime(d.match.finishedAt)}</span>
+        {d.match.game === 'tournoi' ? (
+          <>
+            <span>🏆 Tournoi · {det.game && GAME_INFO[det.game as GameKey] ? GAME_INFO[det.game as GameKey].name : det.game}</span>
+            <span>👥 {det.participants} participants</span>
+            <Link to={`/tournois/${d.match.roomCode}`}>Voir le tableau</Link>
+          </>
+        ) : (
+          <>
+            <span>🎉 Soirée · {(det.program ?? []).filter((x) => x.status === 'terminee').map((x) => x.title).join(', ')}</span>
+            <Link to={`/soiree/${d.match.roomCode}/resume`}>Voir le résumé</Link>
+          </>
+        )}
+      </div>
+      <table className="table ranking stack">
+        <thead>
+          <tr>
+            <th>Rang</th>
+            <th>Joueur</th>
+            <th>{d.match.game === 'soiree' ? 'Points de soirée' : 'Victoires'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {d.players.map((p) => (
+            <tr key={p.key} className={p.result === 'win' ? 'winner' : ''}>
+              <td className="c-rank">
+                <span className={`rank r${p.rank ?? 0}`}>{p.rank ?? '–'}</span>
+              </td>
+              <td className="c-name">
+                <Link to={`/profil?name=${encodeURIComponent(p.name)}`}>
+                  <strong>{p.name}</strong>
+                </Link>
+                {p.team && <small className="muted"> · {p.team}</small>}
+              </td>
+              <td>{d.match.game === 'soiree' ? p.stats?.soireePoints : p.stats?.wins}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** Ludothèque : Échecs, Dames, Puissance 4, Bataille navale, Dominos. */
 function LudoDetail({ d }: { d: MatchDetail }) {
   const det = (d.match.details ?? {}) as { mode?: string; reason?: string; time?: number; increment?: number; moves?: number; pgn?: string; variant?: string; grid?: string; size?: number; rounds?: number; scores?: number[]; shots?: number[] };
@@ -338,6 +387,7 @@ function MatchRanking({ id }: { id: string }) {
   if (d.match.game === 'pression') return <PressionDetail d={d} />;
   if (d.match.game === 'defi') return <DefiDetail d={d} />;
   if (isLudo(d.match.game)) return <LudoDetail d={d} />;
+  if (d.match.game === 'tournoi' || d.match.game === 'soiree') return <EventDetail d={d} />;
   const isAssassin = d.match.game !== 'saladier'; // jeux à rôles secrets
   const det = (d.match.details ?? {}) as {
     reason?: string;
@@ -511,7 +561,7 @@ export default function MatchesPage() {
             <button className={`chip family ${family === 'societe' ? 'on' : ''}`} onClick={() => setGame(null, 'societe')}>
               🎲 Société
             </button>
-            {[...GAME_KEYS, ...LUDO_KEYS].map((g) => (
+            {[...GAME_KEYS, ...LUDO_KEYS, 'tournoi' as const, 'soiree' as const].map((g) => (
               <button key={g} className={`chip ${game === g ? 'on' : ''}`} onClick={() => setGame(g)}>
                 {GAME_INFO[g].icon} {GAME_INFO[g].name}
               </button>

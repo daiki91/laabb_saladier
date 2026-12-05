@@ -22,6 +22,7 @@ interface Peer {
   audio: HTMLAudioElement;
   analyser: AnalyserNode | null;
   state: RTCPeerConnectionState;
+  playbackBlocked: boolean;
   failTimer?: number;
 }
 
@@ -36,6 +37,7 @@ export interface VoiceSnapshot {
   volumes: Record<string, number>; // par pseudo (clé), 0 → 1
   mutedPeers: Record<string, boolean>;
   peerStates: Record<string, RTCPeerConnectionState>;
+  playbackBlocked: boolean;
   error: string | null;
 }
 
@@ -109,6 +111,7 @@ class VoiceEngine {
       volumes: { ...this.volumes },
       mutedPeers: { ...this.mutedPeers },
       peerStates: Object.fromEntries([...this.peers.values()].map((p) => [p.id, p.state])),
+      playbackBlocked: [...this.peers.values()].some((p) => p.playbackBlocked),
       error: this.error,
     };
   }
@@ -210,6 +213,19 @@ class VoiceEngine {
     await this.join(true);
   }
 
+  async activateAudio() {
+    this.ensureAudio();
+    await Promise.all([...this.peers.values()].map(async (peer) => {
+      try {
+        await peer.audio.play();
+        peer.playbackBlocked = false;
+      } catch {
+        peer.playbackBlocked = true;
+      }
+    }));
+    this.emit();
+  }
+
   setVolume(key: string, v: number) {
     this.volumes[key] = Math.max(0, Math.min(1, v));
     try {
@@ -282,7 +298,7 @@ class VoiceEngine {
     audio.autoplay = true;
     audio.setAttribute('playsinline', '');
     this.container().appendChild(audio);
-    const peer: Peer = { id: info.id, pc, polite: myId > info.id, makingOffer: false, ignoreOffer: false, audio, analyser: null, state: pc.connectionState };
+    const peer: Peer = { id: info.id, pc, polite: myId > info.id, makingOffer: false, ignoreOffer: false, audio, analyser: null, state: pc.connectionState, playbackBlocked: false };
     this.peers.set(info.id, peer);
 
     const track = this.local?.getAudioTracks()[0];
@@ -292,7 +308,16 @@ class VoiceEngine {
     pc.ontrack = (e) => {
       const stream = e.streams[0] ?? new MediaStream([e.track]);
       audio.srcObject = stream;
-      audio.play().catch(() => {});
+      audio.play().then(
+        () => {
+          peer.playbackBlocked = false;
+          this.emit();
+        },
+        () => {
+          peer.playbackBlocked = true;
+          this.emit();
+        },
+      );
       peer.analyser = this.analyse(stream);
       this.applyRemote();
     };

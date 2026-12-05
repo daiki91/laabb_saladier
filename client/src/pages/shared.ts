@@ -1,12 +1,14 @@
 /** Jeux de société : salons multijoueurs en temps réel. */
-export type SocialKey = 'saladier' | 'assassin' | 'loupgarou' | 'imposteur' | 'pression' | 'defi' | 'ludo';
+export type SocialKey = 'saladier' | 'assassin' | 'loupgarou' | 'imposteur' | 'pression' | 'defi' | 'ludo' | 'soiree';
 /** Ludothèque : jeux de société classiques, dans un salon commun (/j/CODE). */
-export type LudoKey = 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos';
-export const LUDO_KEYS: LudoKey[] = ['echecs', 'dames', 'puissance4', 'bataille', 'dominos'];
+export type LudoKey = 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos' | 'backgammon' | 'chevaux' | 'scrabble' | 'couleurs' | 'rami' | 'rummikub' | 'dessin' | 'quiz';
+export const LUDO_KEYS: LudoKey[] = ['echecs', 'dames', 'puissance4', 'bataille', 'backgammon', 'chevaux', 'scrabble', 'dominos', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
+/** Événements : tournois et soirées (enregistrés dans l'historique). */
+export type EventKey = 'tournoi' | 'soiree';
 export const isLudo = (g: string): g is LudoKey => (LUDO_KEYS as string[]).includes(g);
 /** Jeux en solo : une personne contre le jeu, scores au classement solo. */
 export type SoloKey = 'motmystere' | 'pendu' | 'memoire';
-export type GameKey = SocialKey | SoloKey | LudoKey;
+export type GameKey = SocialKey | SoloKey | LudoKey | EventKey;
 export const GAME_KEYS: SocialKey[] = ['pression', 'imposteur', 'loupgarou', 'assassin', 'saladier'];
 export const SOLO_KEYS: SoloKey[] = ['motmystere', 'pendu', 'memoire'];
 export const isSolo = (g: string): g is SoloKey => (SOLO_KEYS as string[]).includes(g);
@@ -26,8 +28,18 @@ export const GAME_PATH: Record<GameKey, string> = {
   puissance4: '/ludotheque#puissance4',
   bataille: '/ludotheque#bataille',
   dominos: '/ludotheque#dominos',
+  backgammon: '/ludotheque#backgammon',
+  chevaux: '/ludotheque#chevaux',
+  scrabble: '/ludotheque#scrabble',
+  couleurs: '/ludotheque#couleurs',
+  rami: '/ludotheque#rami',
+  rummikub: '/ludotheque#rummikub',
+  dessin: '/ludotheque#dessin',
+  quiz: '/ludotheque#quiz',
+  tournoi: '/tournois',
+  soiree: '/soirees',
 };
-export const ROOM_PATH: Record<SocialKey, string> = { saladier: '/r/', assassin: '/a/', loupgarou: '/l/', imposteur: '/i/', pression: '/p/', defi: '/m/', ludo: '/j/' };
+export const ROOM_PATH: Record<SocialKey, string> = { saladier: '/r/', assassin: '/a/', loupgarou: '/l/', imposteur: '/i/', pression: '/p/', defi: '/m/', ludo: '/j/', soiree: '/s/' };
 
 export const GAME_INFO: Record<GameKey, { name: string; icon: string; badge: string; tagline: string; players: string }> = {
   saladier: {
@@ -105,6 +117,16 @@ export const GAME_INFO: Record<GameKey, { name: string; icon: string; badge: str
   puissance4: { name: 'Puissance 4', icon: '🔴', badge: 'Affrontement', tagline: 'Aligne quatre jetons avant ton adversaire.', players: '2 joueurs ou 2 contre 2 · grille 7×6 ou personnalisée' },
   bataille: { name: 'Bataille navale', icon: '🚢', badge: 'Affrontement', tagline: 'Place ta flotte en secret et coule celle de l’adversaire.', players: '2 joueurs ou 2 contre 2 (flotte commune) · grille 8 à 12' },
   dominos: { name: 'Dominos', icon: '🁫', badge: 'Plateau', tagline: 'Pose tes dominos, bloque les autres, marque leurs points.', players: '2 à 4 joueurs · chacun pour soi ou 2 contre 2' },
+  backgammon: { name: 'Backgammon', icon: '🎲', badge: 'Plateau', tagline: 'Deux dés, quinze pions : rentre-les tous avant l’adversaire.', players: '2 joueurs · match en 1, 3, 5 ou 7 points · pendule' },
+  chevaux: { name: 'Ludo / Petits chevaux', icon: '🐎', badge: 'Plateau', tagline: 'Un 6 pour sortir, renvoie les autres à l’écurie, rentre tes chevaux.', players: '2 à 4 joueurs ou 2 contre 2 · mode rapide' },
+  scrabble: { name: 'Scrabble', icon: '🔠', badge: 'Plateau', tagline: 'Forme des mots, vise les cases bonus, le dictionnaire tranche.', players: '2 à 4 joueurs · français ou anglais · temps par tour' },
+  couleurs: { name: 'Couleurs (type UNO)', icon: '🃏', badge: 'Cartes', tagline: 'Même couleur ou même chiffre, et n’oublie pas « Dernière carte ! ».', players: '2 à 8 joueurs · +2, +4, inversion, passe' },
+  rami: { name: 'Rami', icon: '🂡', badge: 'Cartes', tagline: 'Pioche, pose tes suites et tes séries, défausse-toi.', players: '2 à 4 joueurs · ouverture 51 · plusieurs manches' },
+  rummikub: { name: 'Rummikub', icon: '🀄', badge: 'Cartes', tagline: 'Séries et suites de tuiles, réorganise la table, vide ton chevalet.', players: '2 à 4 joueurs · première pose 30' },
+  dessin: { name: 'Dessiner et deviner', icon: '✏️', badge: 'Créatif', tagline: 'Fais deviner un mot en le dessinant, sans l’écrire.', players: '2 à 8 joueurs · traits en direct · indices' },
+  quiz: { name: 'Quiz en duel', icon: '❓', badge: 'Quiz', tagline: 'La même question pour tous, le chrono tourne.', players: '2 à 4 joueurs ou 2 contre 2 · 8 catégories · survie' },
+  tournoi: { name: 'Tournoi', icon: '🏆', badge: 'Événement', tagline: 'Compétition privée entre amis.', players: 'Élimination, championnat, poules' },
+  soiree: { name: 'Soirée jeux', icon: '🎉', badge: 'Événement', tagline: 'Plusieurs jeux, un classement de soirée.', players: 'Programme, votes, barème' },
 };
 
 /** Libellés des rôles (Assassin + Loup-Garou) pour l'historique. */

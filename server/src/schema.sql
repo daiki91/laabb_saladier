@@ -237,3 +237,80 @@ CREATE TABLE IF NOT EXISTS daily_participations (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (day, name_key)
 );
+
+
+-- =====================================================================
+-- Ludothèque : salons et parties sauvegardés (reprise après redémarrage)
+-- =====================================================================
+CREATE TABLE IF NOT EXISTS ludo_rooms (
+  code        TEXT PRIMARY KEY,
+  room_uid    TEXT NOT NULL,              -- identifiant unique du salon (un code peut être réutilisé plus tard)
+  kind        TEXT NOT NULL,              -- ludo | soiree
+  game        TEXT,
+  status      TEXT NOT NULL,              -- lobby | playing | finished | closed
+  visibility  TEXT,
+  host_key    TEXT,
+  member_keys TEXT[] NOT NULL DEFAULT '{}',
+  snapshot    JSONB NOT NULL,             -- état complet (secrets compris : jamais envoyé tel quel aux joueurs)
+  version     INTEGER NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at  TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS ludo_rooms_status ON ludo_rooms (status, updated_at);
+CREATE INDEX IF NOT EXISTS ludo_rooms_members ON ludo_rooms USING GIN (member_keys);
+
+-- Historique immuable des actions validées (une ligne par version)
+CREATE TABLE IF NOT EXISTS ludo_actions (
+  room_uid   TEXT NOT NULL,
+  code       TEXT NOT NULL,
+  version    INTEGER NOT NULL,
+  action_id  TEXT,
+  actor      TEXT,
+  type       TEXT NOT NULL,
+  payload    JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (room_uid, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ludo_actions_id ON ludo_actions (room_uid, action_id) WHERE action_id IS NOT NULL;
+
+-- Tournois privés
+CREATE TABLE IF NOT EXISTS tournaments (
+  id           TEXT PRIMARY KEY,
+  code         TEXT UNIQUE NOT NULL,
+  name         TEXT NOT NULL,
+  game         TEXT NOT NULL,
+  format       TEXT NOT NULL,
+  status       TEXT NOT NULL,             -- inscriptions | en_cours | termine | annule
+  organizer    TEXT NOT NULL,
+  starts_at    TIMESTAMPTZ,
+  data         JSONB NOT NULL,
+  version      INTEGER NOT NULL DEFAULT 0,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Parcours : progression sauvegardée par joueur
+CREATE TABLE IF NOT EXISTS journey_progress (
+  name_key     TEXT NOT NULL,
+  journey      TEXT NOT NULL,
+  display_name TEXT NOT NULL,
+  partner_key  TEXT,
+  started_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  steps        JSONB NOT NULL DEFAULT '{}',
+  completed_at TIMESTAMPTZ,
+  PRIMARY KEY (name_key, journey)
+);
+
+-- Récompenses (XP, pièces, badges, titres) gagnées hors parties classiques
+CREATE TABLE IF NOT EXISTS rewards (
+  id         BIGSERIAL PRIMARY KEY,
+  name_key   TEXT NOT NULL,
+  source     TEXT NOT NULL,              -- parcours:xxx | tournoi:xxx | soiree:xxx
+  xp         INTEGER NOT NULL DEFAULT 0,
+  coins      INTEGER NOT NULL DEFAULT 0,
+  badge      TEXT,
+  title      TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (name_key, source)
+);

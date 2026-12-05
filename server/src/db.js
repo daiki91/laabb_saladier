@@ -52,3 +52,20 @@ export function write(sql, params = []) {
 export function flush() {
   return chain;
 }
+
+/** Transaction : fn(client) reçoit une connexion dédiée ; COMMIT si tout passe, sinon ROLLBACK. */
+export async function transaction(fn) {
+  if (!pool) return null;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}

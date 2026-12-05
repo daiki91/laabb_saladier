@@ -60,8 +60,9 @@ const wrap = (fn) => (req, res) =>
   });
 
 /** Deux familles : jeux de société (salons multijoueurs) et jeux en solo. */
-export const LUDO_GAMES = ['echecs', 'dames', 'puissance4', 'bataille', 'dominos'];
-export const SOCIAL_GAMES = ['pression', 'imposteur', 'loupgarou', 'assassin', 'saladier', 'defi', ...LUDO_GAMES];
+export const LUDO_GAMES = ['echecs', 'dames', 'puissance4', 'bataille', 'dominos', 'backgammon', 'chevaux', 'scrabble', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
+export const EVENT_GAMES = ['tournoi', 'soiree'];
+export const SOCIAL_GAMES = ['pression', 'imposteur', 'loupgarou', 'assassin', 'saladier', 'defi', ...LUDO_GAMES, ...EVENT_GAMES];
 export const SOLO_GAMES = ['motmystere', 'pendu', 'memoire'];
 const GAMES = new Set([...SOCIAL_GAMES, ...SOLO_GAMES]);
 const familyGames = (f) => (f === 'solo' ? SOLO_GAMES : f === 'societe' ? SOCIAL_GAMES : null);

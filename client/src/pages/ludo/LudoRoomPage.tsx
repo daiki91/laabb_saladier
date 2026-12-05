@@ -4,7 +4,7 @@ import ChatBox from '../../components/ChatBox';
 import VoicePanel from '../../components/VoicePanel';
 import { useWakeLock } from '../../mobile';
 import { sfx } from '../../sfx';
-import { emit, getPseudo, savePseudo, saveToken } from '../../socket';
+import { emit, emitAction, getPseudo, savePseudo, saveToken } from '../../socket';
 import type { LudoState } from '../../types';
 import { useGameRoom, type RoomEvents } from '../../useRoom';
 import { useVoice } from '../../voice';
@@ -192,9 +192,15 @@ function Seats({ s, act }: { s: LudoState; act: Act }) {
           </button>
         </div>
       )}
-      {host && (
+      {host && !s.meta?.autoStart && (
         <button className="btn primary huge" onClick={() => act('game:start')}>
           ▶ Lancer la partie
+        </button>
+      )}
+      {s.meta?.autoStart && <p className="callout small">La partie démarre toute seule quand tous les joueurs sont connectés et prêts.</p>}
+      {host && s.meta?.autoStart && (
+        <button className="btn ghost" onClick={() => confirm('Lancer maintenant ? Les absents seront remplacés par une IA.') && act('game:force')}>
+          ⏩ Lancer quand même
         </button>
       )}
       {s.settings.mode === 'equipes' && <p className="muted small">👥 {TEAM_RULE[s.settings.game]}</p>}
@@ -238,10 +244,62 @@ function PlayersBar({ s, clock }: { s: LudoState; clock: number[] | null }) {
   return null;
 }
 
+function PauseBanner({ s, act }: { s: LudoState; act: Act }) {
+  if (s.phase !== 'playing') return null;
+  if (!s.paused)
+    return s.me.isHost ? (
+      <div className="btn-row end">
+        <button className="btn ghost tiny-text" onClick={() => act('game:pause')}>
+          ⏸ Pause
+        </button>
+      </div>
+    ) : null;
+  const absent = (s.lineup ?? []).filter((l) => !l.bot && !s.seats.find((x) => x.key === l.key)?.connected).map((l) => l.name);
+  return (
+    <div className="callout pause-banner">
+      <b>
+        {s.paused.reason === 'restart'
+          ? '💾 Partie restaurée après un redémarrage du serveur.'
+          : s.paused.reason === 'absents'
+            ? '⏸ Tout le monde était parti : partie conservée.'
+            : `⏸ Partie en pause${s.paused.by ? ` (${s.paused.by})` : ''}.`}
+      </b>
+      <span>{absent.length ? `On attend : ${absent.join(', ')}. La partie reprend dès leur retour.` : 'Tout le monde est là.'} Les pendules sont arrêtées.</span>
+      {s.me.isHost && (
+        <button className="btn primary" onClick={() => act('game:resume')}>
+          ▶ Reprendre {absent.length ? 'sans attendre' : ''}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function TurnTimer({ s }: { s: LudoState }) {
+  const [now, setNow] = useState(Date.now());
+  const offset = useRef(0);
+  useEffect(() => {
+    offset.current = s.serverNow - Date.now();
+  }, [s.serverNow]);
+  useEffect(() => {
+    if (!s.turnDeadline) return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [s.turnDeadline]);
+  if (!s.turnDeadline || s.phase !== 'playing') return null;
+  const left = Math.max(0, s.turnDeadline - (now + offset.current));
+  const pct = Math.min(100, (100 * left) / ((s.settings.turnTime || 1) * 1000));
+  return (
+    <div className={`turn-timer ${left < 10000 ? 'urgent' : ''}`}>
+      <span style={{ width: `${pct}%` }} />
+      <small>⏱ {Math.ceil(left / 1000)} s pour jouer</small>
+    </div>
+  );
+}
+
 function TurnBanner({ s }: { s: LudoState }) {
   if (s.phase !== 'playing' || !s.turn) return null;
   if (s.turn.roundOver) return <div className="turn-banner">Fin de manche</div>;
-  if (s.turn.simultaneous) return <div className="turn-banner">⚓ Placement des flottes en cours</div>;
+  if (s.turn.simultaneous) return s.settings.game === 'bataille' ? <div className="turn-banner">⚓ Placement des flottes en cours</div> : null;
   const mine = s.me.canAct;
   const myTeamTurn = s.settings.mode === 'equipes' && s.me.actor === s.turn.actor && !mine;
   return <div className={`turn-banner ${mine ? 'mine' : ''}`}>{mine ? '🎯 À toi de jouer !' : myTeamTurn ? `🤝 Au tour de ton partenaire ${s.turn.name ?? ''} — conseillez-vous !` : `⏳ Au tour de ${s.turn.name}`}</div>;
@@ -342,7 +400,7 @@ export default function LudoRoomPage() {
   }, [s?.me.canAct, s?.phase]);
 
   const act: Act = useCallback(async (type, payload) => {
-    const r = await emit('ludo:action', { type, payload });
+    const r = await emitAction('ludo:action', { type, payload });
     if (!r.ok) {
       setToast(r.error ?? 'Erreur');
       clearTimeout(timer.current);
@@ -414,7 +472,9 @@ export default function LudoRoomPage() {
           {s.phase !== 'lobby' && (
             <>
               <PlayersBar s={s} clock={clock} />
+              <PauseBanner s={s} act={act} />
               <TurnBanner s={s} />
+              <TurnTimer s={s} />
               {s.drawOffer !== null && s.phase === 'playing' && s.me.actor !== null && s.me.actor !== undefined && s.me.actor !== s.drawOffer && (
                 <div className="callout draw-offer">
                   🤝 L’adversaire propose la nulle.

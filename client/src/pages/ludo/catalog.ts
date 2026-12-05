@@ -1,72 +1,21 @@
 import type { LudoGame, LudoMode, LudoSettings } from '../../types';
 
-/** Catégories de la ludothèque : jeux disponibles et jeux à venir. */
-export const CATEGORIES: { key: string; label: string; icon: string; blurb: string; games: { key: LudoGame | string; name: string; icon: string; soon?: boolean }[] }[] = [
-  {
-    key: 'strategie',
-    label: 'Stratégie',
-    icon: '♟️',
-    blurb: 'Réflexion pure, à deux ou en consultation.',
-    games: [
-      { key: 'echecs', name: 'Échecs', icon: '♟️' },
-      { key: 'dames', name: 'Dames', icon: '⚪' },
-      { key: 'backgammon', name: 'Backgammon', icon: '🎲', soon: true },
-    ],
-  },
-  {
-    key: 'affrontement',
-    label: 'Affrontement',
-    icon: '⚔️',
-    blurb: 'Parties rapides et face-à-face.',
-    games: [
-      { key: 'puissance4', name: 'Puissance 4', icon: '🔴' },
-      { key: 'bataille', name: 'Bataille navale', icon: '🚢' },
-    ],
-  },
-  {
-    key: 'plateau',
-    label: 'Plateau',
-    icon: '🁫',
-    blurb: 'Les classiques de la table familiale.',
-    games: [
-      { key: 'dominos', name: 'Dominos', icon: '🁫' },
-      { key: 'ludo', name: 'Ludo / Petits chevaux', icon: '🐎', soon: true },
-      { key: 'scrabble', name: 'Scrabble', icon: '🔠', soon: true },
-    ],
-  },
-  {
-    key: 'cartes',
-    label: 'Cartes',
-    icon: '🃏',
-    blurb: 'Bientôt dans la ludothèque.',
-    games: [
-      { key: 'uno', name: 'Cartes de couleurs (type UNO)', icon: '🃏', soon: true },
-      { key: 'rami', name: 'Rami', icon: '🂡', soon: true },
-      { key: 'rummikub', name: 'Rummikub', icon: '🀄', soon: true },
-    ],
-  },
-  {
-    key: 'ambiance',
-    label: 'Quiz & ambiance',
-    icon: '🎤',
-    blurb: 'Déjà jouables dans l’espace Jeux de société.',
-    games: [
-      { key: 'imposteur', name: 'L’Imposteur', icon: '🕵️' },
-      { key: 'pression', name: 'Le Mot sous Pression', icon: '🔥' },
-      { key: 'dessin', name: 'Dessiner et deviner', icon: '✏️', soon: true },
-      { key: 'quiz', name: 'Quiz en duel', icon: '❓', soon: true },
-    ],
-  },
-  {
-    key: 'coop',
-    label: 'Coopération',
-    icon: '🤝',
-    blurb: 'Un objectif commun, à plusieurs.',
-    games: [{ key: 'defi', name: 'Pendu et Mémoire en coopération', icon: '🆚' }],
-  },
+/** Catégories de la ludothèque. */
+export const CATEGORIES: { key: string; label: string; icon: string; blurb: string; games: { key: string; name: string; icon: string; soon?: boolean; link?: string }[] }[] = [
+  { key: 'strategie', label: 'Stratégie', icon: '♟️', blurb: 'Réflexion pure, à deux ou en consultation.', games: [{ key: 'echecs', name: 'Échecs', icon: '♟️' }, { key: 'dames', name: 'Dames', icon: '⚪' }] },
+  { key: 'affrontement', label: 'Affrontement', icon: '⚔️', blurb: 'Parties rapides et face-à-face.', games: [{ key: 'puissance4', name: 'Puissance 4', icon: '🔴' }, { key: 'bataille', name: 'Bataille navale', icon: '🚢' }] },
+  { key: 'plateau', label: 'Jeux de plateau', icon: '🎲', blurb: 'Dés, pions et lettres.', games: [{ key: 'backgammon', name: 'Backgammon', icon: '🎲' }, { key: 'chevaux', name: 'Ludo / Petits chevaux', icon: '🐎' }, { key: 'scrabble', name: 'Scrabble', icon: '🔠' }, { key: 'dominos', name: 'Dominos', icon: '🁫' }] },
+  { key: 'cartes', label: 'Jeux de cartes', icon: '🃏', blurb: 'Chaque jeu a son propre moteur de règles.', games: [{ key: 'couleurs', name: 'Couleurs (type UNO)', icon: '🃏' }, { key: 'rami', name: 'Rami', icon: '🂡' }, { key: 'rummikub', name: 'Rummikub', icon: '🀄' }] },
+  { key: 'creatif', label: 'Jeux créatifs', icon: '✏️', blurb: 'Dessiner, faire deviner, rire.', games: [{ key: 'dessin', name: 'Dessiner et deviner', icon: '✏️' }, { key: 'imposteur', name: 'L’Imposteur', icon: '🕵️', link: '/imposteur' }] },
+  { key: 'quiz', label: 'Quiz', icon: '❓', blurb: 'Culture générale, en duel ou en équipes.', games: [{ key: 'quiz', name: 'Quiz en duel', icon: '❓' }, { key: 'pression', name: 'Le Mot sous Pression', icon: '🔥', link: '/pression' }] },
 ];
 
-export const LUDO_GAMES: LudoGame[] = ['echecs', 'dames', 'puissance4', 'bataille', 'dominos'];
+export const LUDO_GAMES: LudoGame[] = ['echecs', 'dames', 'puissance4', 'bataille', 'backgammon', 'chevaux', 'scrabble', 'dominos', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
+export const MAX_PLAYERS: Record<LudoGame, number> = { echecs: 2, dames: 2, puissance4: 2, bataille: 2, backgammon: 2, chevaux: 4, scrabble: 4, dominos: 4, couleurs: 8, rami: 4, rummikub: 4, dessin: 8, quiz: 4 };
+/** Jeux sans IA d'entraînement (il faut des humains) */
+export const NO_BOT: Partial<Record<LudoGame, boolean>> = { scrabble: true, dessin: true };
+/** Jeux avec temps par tour */
+export const TURN_TIMER: Partial<Record<LudoGame, boolean>> = { backgammon: true, chevaux: true, scrabble: true, couleurs: true, rami: true, rummikub: true };
 
 export const MODE_INFO: Record<LudoMode, { label: string; icon: string; desc: string }> = {
   duel: { label: '1 contre 1', icon: '🆚', desc: 'Face-à-face : chacun son camp.' },
@@ -80,11 +29,19 @@ export const GAME_MODES: Record<LudoGame, LudoMode[]> = {
   puissance4: ['duel', 'equipes'],
   bataille: ['duel', 'equipes'],
   dominos: ['duel', 'multi', 'equipes'],
+  backgammon: ['duel'],
+  chevaux: ['duel', 'multi', 'equipes'],
+  scrabble: ['duel', 'multi'],
+  couleurs: ['duel', 'multi'],
+  rami: ['duel', 'multi'],
+  rummikub: ['duel', 'multi'],
+  dessin: ['duel', 'multi', 'equipes'],
+  quiz: ['duel', 'multi', 'equipes'],
 };
 
 /** Peut-on se concerter entre partenaires sans tricher ? */
-export const TEAM_TALK: Record<LudoGame, boolean> = { echecs: true, dames: true, puissance4: true, bataille: true, dominos: false };
-export const HAS_CLOCK: Record<LudoGame, boolean> = { echecs: true, dames: true, puissance4: false, bataille: false, dominos: false };
+export const TEAM_TALK: Record<LudoGame, boolean> = { echecs: true, dames: true, puissance4: true, bataille: true, dominos: false, backgammon: false, chevaux: true, scrabble: false, couleurs: false, rami: false, rummikub: false, dessin: true, quiz: true };
+export const HAS_CLOCK: Record<LudoGame, boolean> = { echecs: true, dames: true, puissance4: false, bataille: false, dominos: false, backgammon: true, chevaux: false, scrabble: false, couleurs: false, rami: false, rummikub: false, dessin: false, quiz: false };
 
 /** Comment se joue le 2 contre 2 dans chaque jeu. */
 export const TEAM_RULE: Record<LudoGame, string> = {
@@ -93,11 +50,19 @@ export const TEAM_RULE: Record<LudoGame, string> = {
   puissance4: 'Chaque équipe a une couleur ; les partenaires se concertent avant de poser.',
   bataille: 'Flotte commune : les partenaires placent les navires et visent ensemble.',
   dominos: 'Partenaires face à face, points mis en commun. Parler de son jeu est interdit : pas de chat d’équipe.',
+  backgammon: '',
+  chevaux: 'Partenaires face à face : on ne se capture pas, et quand ses chevaux sont rentrés on joue ceux de son partenaire.',
+  scrabble: '',
+  couleurs: '',
+  rami: '',
+  rummikub: '',
+  dessin: 'Les points de chaque joueur s’additionnent pour son équipe.',
+  quiz: 'Les points des partenaires s’additionnent ; concertez-vous avant de répondre.',
 };
 
 export type OptionDef = { key: string; label: string; choices: { value: string | number | boolean; label: string }[]; only?: LudoMode[] };
 
-export const GAME_OPTIONS: Record<LudoGame, OptionDef[]> = {
+export const GAME_OPTIONS = {
   echecs: [
     {
       key: 'color',
@@ -221,6 +186,51 @@ export const GAME_OPTIONS: Record<LudoGame, OptionDef[]> = {
   ],
 };
 
+const QUIZ_CATS = [
+  { value: 'mix', label: 'Toutes catégories' },
+  { value: 'culture', label: 'Culture générale' },
+  { value: 'afrique', label: 'Afrique et Sénégal' },
+  { value: 'histgeo', label: 'Histoire et géographie' },
+  { value: 'sciences', label: 'Sciences et technologies' },
+  { value: 'sport', label: 'Sport' },
+  { value: 'cinema', label: 'Cinéma et divertissement' },
+  { value: 'info', label: 'Informatique' },
+  { value: 'langues', label: 'Langues et littérature' },
+];
+Object.assign(GAME_OPTIONS, {
+  backgammon: [{ key: 'match', label: 'Match en', choices: [{ value: 1, label: '1 point (partie rapide)' }, { value: 3, label: '3 points' }, { value: 5, label: '5 points' }, { value: 7, label: '7 points' }] }],
+  chevaux: [
+    { key: 'speed', label: 'Mode', choices: [{ value: 'classique', label: 'Classique (4 chevaux)' }, { value: 'rapide', label: 'Rapide (2 chevaux)' }] },
+    { key: 'exit', label: 'Sortie de l’écurie', choices: [{ value: 'six', label: 'Sur un 6' }, { value: 'six-un', label: 'Sur un 6 ou un 1' }] },
+    { key: 'captures', label: 'Captures', choices: [{ value: true, label: 'Oui' }, { value: false, label: 'Non' }] },
+    { key: 'safe', label: 'Cases protégées', choices: [{ value: true, label: 'Oui (départs et étoiles)' }, { value: false, label: 'Non' }] },
+  ],
+  scrabble: [
+    { key: 'lang', label: 'Dictionnaire', choices: [{ value: 'fr', label: '🇫🇷 Français' }, { value: 'en', label: '🇬🇧 Anglais' }] },
+    { key: 'variant', label: 'Variante', choices: [{ value: 'classique', label: 'Classique' }, { value: 'libre', label: 'Libre entre amis (sans dictionnaire)' }, { value: 'defi', label: 'Défi de vocabulaire (4 lettres min.)' }] },
+  ],
+  couleurs: [
+    { key: 'target', label: 'Partie', choices: [{ value: 0, label: 'Une manche' }, { value: 200, label: '200 points' }, { value: 500, label: '500 points' }] },
+    { key: 'stack', label: 'Cumul des +2 / +4', choices: [{ value: false, label: 'Non' }, { value: true, label: 'Oui' }] },
+    { key: 'drawPlay', label: 'Carte piochée', choices: [{ value: true, label: 'Peut être jouée' }, { value: false, label: 'Fin du tour' }] },
+  ],
+  rami: [
+    { key: 'opening', label: 'Première pose', choices: [{ value: 51, label: '51 points' }, { value: 30, label: '30 points' }, { value: 0, label: 'Libre' }] },
+    { key: 'rounds', label: 'Manches', choices: [{ value: 1, label: '1' }, { value: 3, label: '3' }, { value: 5, label: '5' }] },
+  ],
+  rummikub: [{ key: 'opening', label: 'Première pose', choices: [{ value: 30, label: '30 points' }, { value: 50, label: '50 points' }, { value: 0, label: 'Libre' }] }],
+  dessin: [
+    { key: 'rounds', label: 'Tours', choices: [{ value: 1, label: '1 dessin chacun' }, { value: 2, label: '2' }, { value: 3, label: '3' }] },
+    { key: 'time', label: 'Temps de dessin', choices: [{ value: 60, label: '60 s' }, { value: 80, label: '80 s' }, { value: 100, label: '100 s' }, { value: 120, label: '120 s' }] },
+    { key: 'hints', label: 'Lettres d’indice', choices: [{ value: true, label: 'Oui' }, { value: false, label: 'Non' }] },
+  ],
+  quiz: [
+    { key: 'format', label: 'Mode', choices: [{ value: 'classique', label: 'Duel classique (10)' }, { value: 'rapide', label: 'Duel rapide (5)' }, { value: 'vitesse', label: 'Vitesse (bonus rapidité)' }, { value: 'survie', label: 'Survie (une erreur élimine)' }] },
+    { key: 'category', label: 'Catégorie', choices: QUIZ_CATS },
+    { key: 'time', label: 'Temps par question', choices: [{ value: 10, label: '10 s' }, { value: 15, label: '15 s' }, { value: 20, label: '20 s' }, { value: 30, label: '30 s' }] },
+  ],
+});
+
 export const DEFAULT_SETTINGS: LudoSettings = {
   game: 'puissance4',
   mode: 'duel',
@@ -231,13 +241,16 @@ export const DEFAULT_SETTINGS: LudoSettings = {
   teamPlay: 'alterne',
   time: 0,
   increment: 0,
+  turnTime: 0,
+  absence: 5,
   botLevel: 'moyen',
 };
 
 export function summaryOf(s: LudoSettings, label: string) {
   const parts = [label, MODE_INFO[s.mode].label + (s.mode === 'multi' ? ` (${s.players})` : '')];
   if (HAS_CLOCK[s.game]) parts.push(s.time ? `${s.time} min${s.increment ? ` + ${s.increment} s` : ''}` : 'sans pendule');
-  for (const o of GAME_OPTIONS[s.game]) {
+  if (TURN_TIMER[s.game] && s.turnTime) parts.push(`${s.turnTime} s par tour`);
+  for (const o of (GAME_OPTIONS as Record<string, OptionDef[]>)[s.game] ?? []) {
     const v = s.options[o.key];
     const c = o.choices.find((x) => x.value === v);
     if (c && !(o.key === 'align' && s.options.grid !== 'grande')) parts.push(c.label);

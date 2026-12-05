@@ -658,7 +658,7 @@ export interface PressionState {
 }
 
 /* ---------- Ludothèque (/j/CODE) ---------- */
-export type LudoGame = 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos';
+export type LudoGame = 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos' | 'backgammon' | 'chevaux' | 'scrabble' | 'couleurs' | 'rami' | 'rummikub' | 'dessin' | 'quiz';
 export type LudoMode = 'duel' | 'equipes' | 'multi';
 export interface LudoSettings {
   game: LudoGame;
@@ -670,6 +670,8 @@ export interface LudoSettings {
   teamPlay: 'alterne' | 'libre';
   time: number;
   increment: number;
+  turnTime: number;
+  absence: number;
   botLevel: 'facile' | 'moyen' | 'difficile';
 }
 export interface LudoSeat {
@@ -690,17 +692,21 @@ export interface LudoState {
   phase: 'lobby' | 'playing' | 'finished';
   settings: LudoSettings;
   locked: boolean;
-  engine: { key: LudoGame; label: string; unit: 'side' | 'seat'; sides: string[] | null; modes: LudoMode[]; teamTalk: boolean; clock: boolean; variants: Record<string, string> | null };
+  engine: { key: LudoGame; label: string; unit: 'side' | 'seat'; sides: string[] | null; modes: LudoMode[]; teamTalk: boolean; clock: boolean; turnTimer: boolean; noBot: boolean; variants: Record<string, string> | null; maxPlayers: number };
   seatCount: number;
-  seats: LudoSeat[];
+  seats: (LudoSeat & { standIn?: boolean })[];
   lineup: { key: string; name: string; bot: boolean }[] | null;
   spectators: { key: string; name: string; connected: boolean; host: boolean }[];
   turn: { actor?: number; seat?: number | null; side?: number | null; name?: string; simultaneous?: boolean; roundOver?: boolean } | null;
+  version: number;
+  turnDeadline: number | null;
+  paused: { reason: 'restart' | 'absents' | 'manuel'; by: string | null } | null;
+  meta: { tournament: { id: string; match: string } | null; soiree: { code: string; item: number } | null; locked: boolean; autoStart: boolean } | null;
   clock: { left: number[]; running: number | null } | null;
   serverNow: number;
   startedAt: number | null;
   drawOffer: number | null;
-  results: { reason: string; draw: boolean; winners: string[]; winnerLabel: string | null; ranked: boolean } | null;
+  results: { reason: string; draw: boolean; winners: string[]; winnerLabel: string | null; ranked: boolean; ranking: { key: string; name: string; rank: number; team: string | null; win: boolean; score?: number }[] } | null;
   matchId: string | null;
   reactions: { id: string; at: number; name: string; emoji: string }[];
   teamTalk: boolean;
@@ -711,4 +717,42 @@ export interface LudoState {
   chat: Record<string, ChatMsg[]>;
   chatWrite: string[];
   me: { key?: string; name?: string; role: string; isHost?: boolean; ready?: boolean; seat: number; actor?: number | null; team?: 'A' | 'B' | null; canAct?: boolean; voiceTeam?: boolean };
+}
+
+/* ---------- Soirée jeux (/s/CODE) ---------- */
+export interface SoireeItem {
+  id: string;
+  game: LudoGame;
+  gameLabel: string;
+  mode: LudoMode;
+  title: string;
+  time: string;
+  status: 'a_venir' | 'en_cours' | 'terminee' | 'annulee';
+  roomCode: string | null;
+  results: { key: string; name: string; rank: number; points: number }[] | null;
+  reason: string | null;
+  players: string[] | null;
+  votes: number;
+}
+export interface SoireeState {
+  game: 'soiree';
+  code: string;
+  name: string;
+  phase: 'preparation' | 'en_cours' | 'terminee';
+  version: number;
+  settings: { date: number | null; duration: number; mode: 'individuel' | 'equipes'; scoring: Record<string, number>; visibility: string };
+  paused: boolean;
+  serverNow: number;
+  hostKey: string;
+  coKey: string | null;
+  members: { key: string; name: string; role: string; team: 'A' | 'B' | null; connected: boolean }[];
+  program: SoireeItem[];
+  activity: string | null;
+  standings: { players: { key: string; name: string; team: string | null; points: number; games: number; wins: number; rank: number }[]; teams: { team: string; points: number; players: string[] }[] | null };
+  chat: Record<string, ChatMsg[]>;
+  chatWrite: string[];
+  log: { at: number; text: string }[];
+  reactions: { id: string; at: number; name: string; emoji: string }[];
+  me: { key?: string; name?: string; role: string; isHost?: boolean; team?: string | null; vote?: string | null };
+  ticket: { room: string; token: string | null; seated: boolean } | null;
 }

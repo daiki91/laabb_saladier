@@ -5,7 +5,11 @@ import { ImposterRoom } from './imposter.js';
 import { PressionRoom } from './pression.js';
 import { DefiRoom } from './defi.js';
 import { LudoRoom } from './ludo/room.js';
-import { assassinRooms, werewolfRooms, imposterRooms, pressionRooms, defiRooms, ludoRooms, gameOfCode, cleanCode } from './registry.js';
+import { loadRooms, usedCodes } from './ludo/persist.js';
+import { SoireeRoom, setSoireeAdopter } from './ludo/soirees.js';
+import { loadTournaments, publicView as tournamentView, setNotifier, setRoomAdopter, tournaments } from './ludo/tournaments.js';
+import { reservedCodes } from './registry.js';
+import { assassinRooms, werewolfRooms, imposterRooms, pressionRooms, defiRooms, ludoRooms, soireeRooms, gameOfCode, cleanCode } from './registry.js';
 import { setupVoice, syncVoice, leaveVoice } from './voice.js';
 import { setupSolo } from './solo.js';
 import * as auth from './auth.js';
@@ -156,6 +160,7 @@ const L_PLAYER = {
   'draw:decline': (room, m) => room.declineDraw(m.key),
   react: (room, m, p) => room.react(m.key, p?.emoji),
   'voice:team': (room, m, p) => room.setVoiceTeam(m.key, p?.on),
+  free: (room, m, p) => room.playFree(m.key, p ?? {}),
   chat: (room, m, p) => room.sendChat(m.key, p?.channel, p?.text),
 };
 
@@ -168,7 +173,87 @@ const L_ADMIN = {
   'bot:add': (room, _m, p) => room.addBot(p?.seat),
   'bot:remove': (room, _m, p) => room.removeBot(p?.key),
   'game:start': (room) => room.start(),
+  'game:force': (room) => room.start(false, true),
+  'game:pause': (room, m) => room.pause(m.key),
+  'game:resume': (room, m) => room.resume(m.key),
   'game:restart': (room) => room.restart(),
+};
+
+/** Branche un salon sur la diffusion : pour les salons sauvegardés, chaque changement automatique (IA, minuteur) est enregistré puis diffusé. */
+export function adopt(room) {
+  room.onChange = room.persist
+    ? (action) => {
+        room.persist(action ?? { type: 'auto' }).finally(() => broadcast(room));
+      }
+    : () => broadcast(room);
+  return room;
+}
+
+/** Démarrage : recharge les salons de la ludothèque sauvegardés dans PostgreSQL. */
+export async function restorePersisted() {
+  for (const c of await usedCodes()) reservedCodes.add(c);
+  setRoomAdopter(adopt);
+  setSoireeAdopter(adopt);
+  let n = 0;
+  for (const row of await loadRooms('soiree')) {
+    try {
+      const room = SoireeRoom.restore(row.snapshot);
+      room.version = Math.max(room.version, row.version);
+      adopt(room);
+      soireeRooms.set(room.code, room);
+    } catch (err) {
+      console.error('[reprise] soirée', row.code, 'illisible :', err.message);
+    }
+  }
+  const nt = await loadTournaments().catch(() => 0);
+  if (nt) console.log(`[reprise] ${nt} tournoi(s) rechargé(s).`);
+  for (const row of await loadRooms('ludo')) {
+    try {
+      const room = LudoRoom.restore(row.snapshot);
+      room.version = Math.max(room.version, row.version);
+      adopt(room);
+      ludoRooms.set(room.code, room);
+      n++;
+    } catch (err) {
+      console.error('[reprise] salon', row.code, 'illisible :', err.message);
+    }
+  }
+  if (n) console.log(`[reprise] ${n} salon(s) de la ludothèque restauré(s) depuis la base.`);
+  return n;
+}
+
+// Absences, hôte absent, salle vide : vérifié toutes les 10 s (fonctionne aussi après un redémarrage)
+setInterval(() => {
+  for (const room of [...ludoRooms.values(), ...soireeRooms.values()]) {
+    try {
+      if (room.sweep()) room.onChange({ type: 'auto:absence' });
+    } catch (err) {
+      console.error('[ludo] vérification', room.code, err.message);
+    }
+  }
+}, 10_000).unref();
+
+const S_PLAYER = {
+  vote: (room, m, p) => room.vote(m.key, p?.id),
+  react: (room, m, p) => room.react(m.key, p?.emoji),
+  chat: (room, m, p) => room.sendChat(m.key, 'salon', p?.text),
+};
+const S_ADMIN = {
+  ...S_PLAYER,
+  'settings:update': (room, _m, p) => room.updateSettings(p ?? {}),
+  'program:add': (room, _m, p) => room.addItem(p ?? {}),
+  'program:update': (room, _m, p) => room.updateItem(p?.id, p ?? {}),
+  'program:remove': (room, _m, p) => room.removeItem(p?.id),
+  'program:move': (room, _m, p) => room.moveItem(p?.id, p?.dir),
+  'co:set': (room, _m, p) => room.setCo(p?.key ?? null),
+  'team:set': (room, _m, p) => room.setTeam(p?.key, p?.team),
+  'teams:auto': (room) => room.autoTeams(),
+  'activity:launch': (room, _m, p) => room.launch(p?.id),
+  'activity:cancel': (room) => room.cancelActivity(),
+  pause: (room) => room.togglePause(),
+  'soiree:finish': (room) => room.finish(),
+  'player:kick': (room, _m, p) => kickFrom(room, p?.key),
+  'host:transfer': (room, _m, p) => room.transferHost(p?.key),
 };
 
 function kickFrom(room, key) {
@@ -189,6 +274,7 @@ const ROLE_GAMES = [
   { prefix: 'pression', label: 'Le Mot sous Pression', Room: PressionRoom, rooms: pressionRooms, player: P_PLAYER, admin: P_ADMIN },
   { prefix: 'defi', label: 'Défi mini-jeux', Room: DefiRoom, rooms: defiRooms, player: D_PLAYER, admin: D_ADMIN },
   { prefix: 'ludo', label: 'Ludothèque', Room: LudoRoom, rooms: ludoRooms, player: L_PLAYER, admin: L_ADMIN },
+  { prefix: 'soiree', label: 'Soirée jeux', Room: SoireeRoom, rooms: soireeRooms, player: S_PLAYER, admin: S_ADMIN },
 ];
 
 function registerRoleGame(socket, g) {
@@ -198,20 +284,22 @@ function registerRoleGame(socket, g) {
     safe(async ({ roomName, adminName, settings, authToken }) => {
       const adminUser = await adminAccount(authToken);
       const room = new g.Room({ name: roomName, adminName: adminName || adminUser?.name, adminUser, settings });
-      room.onChange = () => broadcast(room);
+      adopt(room);
       g.rooms.set(room.code, room);
       const admin = room.members.get(room.adminKey);
       console.log(`[${g.prefix}] Salon ${room.code} créé par ${admin.name}`);
+      if (room.persist) await room.persist({ type: 'create', actor: admin.key });
       attach(socket, room, admin);
       return { code: room.code, token: admin.token };
     }),
   );
   socket.on(
     `${g.prefix}:join`,
-    safe(({ code, name, password, spectate }) => {
+    safe(async ({ code, name, password, spectate }) => {
       const room = find(code);
       if (!room) throw new GameError(`Aucun salon ${g.label} avec ce code.`);
       const member = room.join(name, { password, spectate });
+      if (room.persist) await room.persist({ type: 'join', actor: member.key });
       attach(socket, room, member);
       return { code: room.code, token: member.token };
     }),
@@ -229,14 +317,19 @@ function registerRoleGame(socket, g) {
   );
   socket.on(
     `${g.prefix}:action`,
-    safe(({ type, payload }) => {
+    safe(async ({ type, payload, id }) => {
       const { room, member } = socket.data;
       if (!room || !member || room.kind !== g.prefix) throw new GameError(`Tu n'es pas dans un salon ${g.label}.`);
-      const handler = member.role === 'admin' ? g.admin[type] : g.player[type];
+      const handler = member.role === 'admin' || member.role === 'co' ? g.admin[type] : g.player[type];
       if (!handler) throw new GameError('Action non autorisée.');
+      // Anti-doublon : une action déjà traitée (renvoi après coupure réseau) n'est pas rejouée
+      if (room.persist && room.seenAction(typeof id === 'string' ? id.slice(0, 64) : null)) return { duplicate: true, version: room.version };
       handler(room, member, payload);
       room.touch();
+      // Sauvegarde (action + nouvel état) AVANT la diffusion
+      if (room.persist) await room.persist({ id, actor: member.key, type: type === 'play' ? `play:${payload?.type ?? ''}` : type, payload: type === 'chat' ? { channel: payload?.channel } : payload });
       broadcast(room);
+      return { version: room.version };
     }),
   );
 }
@@ -281,7 +374,11 @@ function detach(socket) {
   if (!room) return;
   leaveVoice(socket);
   room.sockets.delete(socket);
-  if (socket.data.member) socket.data.member.sockets = Math.max(0, socket.data.member.sockets - 1);
+  if (socket.data.member) {
+    socket.data.member.sockets = Math.max(0, socket.data.member.sockets - 1);
+    socket.data.member.lastSeen = Date.now();
+    room.persistSoon?.();
+  }
   socket.leave(room.code);
   socket.data.room = null;
   socket.data.member = null;
@@ -293,6 +390,7 @@ function attach(socket, room, member) {
   socket.data.member = member;
   if (member) member.sockets++;
   room.sockets.add(socket);
+  room.presence?.(member);
   socket.join(room.code);
   room.touch();
   broadcast(room);
@@ -326,6 +424,7 @@ function safe(handler) {
 }
 
 export function setupSockets(io) {
+  setNotifier((code, view) => io.to(`tournoi:${code}`).emit('tournoi:update', view));
   io.on('connection', (socket) => {
     socket.on(
       'room:create',
@@ -392,6 +491,29 @@ export function setupSockets(io) {
     );
 
     // Quel jeu correspond à ce code ? (champ « code » unique sur l'accueil COMLAAB)
+    // Tournois : suivi en direct du tableau
+    socket.on('tournoi:watch', ({ code } = {}, ack) => {
+      const t = tournaments.get(String(code ?? '').toUpperCase());
+      if (!t) return typeof ack === 'function' && ack({ ok: false });
+      socket.join(`tournoi:${t.code}`);
+      if (typeof ack === 'function') ack({ ok: true, tournament: tournamentView(t) });
+    });
+
+    // Dessin en direct : les traits passent sans recalculer toute la vue (sauvegarde groupée toutes les 2 s)
+    socket.on('ludo:draw', (op, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      const { room, member } = socket.data;
+      if (!room || !member || room.kind !== 'ludo') return reply({ ok: false });
+      try {
+        const out = room.draw(member.key, op);
+        for (const s of room.sockets) if (s !== socket) s.emit('ludo:draw', out);
+        room.persistSoon();
+        reply({ ok: true });
+      } catch (err) {
+        reply({ ok: false, error: err instanceof GameError ? err.message : 'Erreur.' });
+      }
+    });
+
     socket.on(
       'room:lookup',
       safe(({ code }) => {

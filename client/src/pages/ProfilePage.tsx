@@ -18,6 +18,8 @@ interface Progress {
   daily: { current: number; best: number; playCurrent: number; playBest: number };
   byGame: Record<string, { played: number; wins: number; best: number }>;
   badges: { key: string; icon: string; label: string; desc: string; target: number; progress: number; got: boolean }[];
+  coins?: number;
+  titles?: { title: string; source: string; at: string }[];
 }
 
 /** Niveau, XP, succès et statistiques des mini-jeux. */
@@ -48,7 +50,17 @@ function ProgressCard({ name }: { name: string }) {
           </div>
           <p className="muted small">
             🔥 Série au Mot du jour : {g.daily.current} jour{g.daily.current > 1 ? 's' : ''} · meilleure série : {g.daily.best} · {g.winRate}% de réussite sur {g.played} parties
+            {g.coins ? ` · 🪙 ${g.coins} pièces` : ''}
           </p>
+          {g.titles && g.titles.length > 0 && (
+            <div className="titles">
+              {g.titles.map((t) => (
+                <span key={t.source} className="title-chip">
+                  🎖 {t.title}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </section>
       <section className="card">

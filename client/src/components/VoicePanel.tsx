@@ -71,6 +71,8 @@ export default function VoicePanel({ me }: { me?: string }) {
                 ? 'Connexion…'
                 : speakingNames.length
                   ? `🔊 ${speakingNames.join(', ')}`
+                    : v.playbackBlocked
+                      ? 'Son bloqué · ouvre le vocal pour activer'
                   : !v.state.canSpeak
                     ? v.state.note ?? 'Micros coupés'
                     : `${v.state.peers.length} autre${v.state.peers.length > 1 ? 's' : ''} connecté${v.state.peers.length > 1 ? 's' : ''}`}
@@ -94,6 +96,7 @@ export default function VoicePanel({ me }: { me?: string }) {
           </button>
         </div>
         {v.state.note && <p className={`vc-note ${v.state.canSpeak ? '' : 'locked'}`}>{v.state.canSpeak ? 'ℹ️' : '🔒'} {v.state.note}</p>}
+        {v.playbackBlocked && <p className="vc-error">La lecture audio est bloquée par le navigateur. Clique sur « Activer le son » pour entendre les autres joueurs.</p>}
 
         <ul className="vc-list">
           <li className={meSpeaking ? 'speaking' : ''}>
@@ -143,6 +146,11 @@ export default function VoicePanel({ me }: { me?: string }) {
           </p>
         )}
         <div className="vc-actions">
+          {v.playbackBlocked && (
+            <button className="vc-btn primary" onClick={() => voice.activateAudio()}>
+              🔊 Activer le son
+            </button>
+          )}
           {v.withMic ? (
             <button className={`vc-btn ${micLive ? '' : 'primary'}`} onClick={() => voice.toggleMute()} disabled={!v.state.canSpeak}>
               {v.selfMuted ? '🎙️ Activer mon micro' : '🔇 Couper mon micro'}

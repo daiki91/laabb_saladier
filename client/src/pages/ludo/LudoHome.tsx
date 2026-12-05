@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { getJson } from '../../api';
 import { useAdminAuth } from '../../auth';
 import Shell from '../../components/Shell';
-import { emit, getPseudo, savePseudo, saveToken } from '../../socket';
+import { emit, getPseudo, savePseudo, saveToken, savedCodes } from '../../socket';
 import type { LudoGame, LudoSettings } from '../../types';
 import { GAME_INFO } from '../shared';
 import { CATEGORIES, LUDO_GAMES, MODE_INFO } from './catalog';
@@ -31,6 +31,43 @@ interface Rating {
   draws: number;
   rank: number;
   league: { key: string; label: string; icon: string };
+}
+
+/** « Mes parties sauvegardées » : parties en cours (y compris après un redémarrage du serveur), en pause ou terminées. */
+function SavedGames() {
+  const [rooms, setRooms] = useState<(PublicRoom & { mySeat: number; paused: boolean; turn: { name?: string } | null; results: { winnerLabel: string | null; reason: string } | null; meta: { tournament: unknown; soiree: unknown } | null })[] | null>(null);
+  useEffect(() => {
+    const q = new URLSearchParams({ name: getPseudo(), codes: savedCodes().join(',') });
+    getJson<{ rooms: NonNullable<typeof rooms> }>(`/api/ludo/mine?${q}`)
+      .then((r) => setRooms(r.rooms))
+      .catch(() => setRooms([]));
+  }, []);
+  if (!rooms || !rooms.length) return null;
+  return (
+    <div className="card saved-games">
+      <h3>💾 Mes parties sauvegardées</h3>
+      <p className="muted small">Chaque coup est enregistré : une partie interrompue (fermeture du navigateur, redémarrage du serveur) se reprend là où elle s’était arrêtée.</p>
+      <ul className="room-list">
+        {rooms.map((r) => (
+          <li key={r.code}>
+            <span className="mini-icon">{GAME_INFO[r.game]?.icon ?? '🎲'}</span>
+            <div className="grow">
+              <strong>
+                {GAME_INFO[r.game]?.name} {r.meta?.tournament ? '· tournoi' : r.meta?.soiree ? '· soirée' : ''}
+              </strong>
+              <small className="muted">
+                {' '}
+                {r.phase === 'playing' ? (r.paused ? '⏸ en pause — reprends-la !' : r.turn?.name ? `● en cours · au tour de ${r.turn.name}` : '● en cours') : r.phase === 'lobby' ? 'salle d’attente' : `terminée${r.results?.winnerLabel ? ` · 🏆 ${r.results.winnerLabel}` : ''}`}
+              </small>
+            </div>
+            <Link className={`btn ${r.phase === 'playing' ? 'primary' : 'light'} tiny`} to={`/j/${r.code}`}>
+              {r.phase === 'playing' ? 'Reprendre' : 'Ouvrir'}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function JoinByCode() {
@@ -167,6 +204,13 @@ export default function LudoHome() {
   const [error, setError] = useState('');
   const hashGame = loc.hash.slice(1) as LudoGame;
   const [initial, setInitial] = useState<LudoSettings>(withDefaults({ game: LUDO_GAMES.includes(hashGame) ? hashGame : 'puissance4' }));
+  // Lien direct vers un jeu (#scrabble…) : le formulaire se met sur ce jeu, même sans recharger la page
+  useEffect(() => {
+    if (LUDO_GAMES.includes(hashGame)) {
+      setInitial((x) => (x.game === hashGame ? x : withDefaults({ game: hashGame })));
+      document.getElementById('creer')?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [hashGame]);
 
   async function create(settings: LudoSettings, password: string | null, vsBot = false) {
     setError('');
@@ -215,6 +259,29 @@ export default function LudoHome() {
             </button>
           </div>
         </div>
+      </section>
+
+      <section className="event-cards">
+        <Link to="/tournois" className="event-card tournoi">
+          <span>🏆</span>
+          <strong>Tournois privés</strong>
+          <small>Élimination, championnat, poules : le tableau se remplit tout seul.</small>
+        </Link>
+        <Link to="/soirees" className="event-card soiree">
+          <span>🎉</span>
+          <strong>Soirées jeux</strong>
+          <small>Un programme de jeux et un classement de soirée.</small>
+        </Link>
+        <Link to="/parcours" className="event-card parcours">
+          <span>🗺️</span>
+          <strong>Parcours</strong>
+          <small>Des défis à débloquer, seul ou en duo, avec récompenses.</small>
+        </Link>
+        <a href="#mes-parties" className="event-card saved">
+          <span>💾</span>
+          <strong>Mes parties</strong>
+          <small>Retrouve tes parties interrompues.</small>
+        </a>
       </section>
 
       <section className="ludo-cats">
@@ -293,7 +360,8 @@ export default function LudoHome() {
             }
           />
         </div>
-        <div className="col-stack">
+        <div className="col-stack" id="mes-parties">
+          <SavedGames />
           <JoinByCode />
           <PublicRooms />
           <Ratings />

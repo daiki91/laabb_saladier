@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { sfx } from '../../sfx';
 import type { LudoState } from '../../types';
+import { BOARDS2 } from './boards2';
 
 type Play = (type: string, payload?: unknown) => Promise<boolean>;
 export interface BoardProps {
@@ -622,6 +623,7 @@ export function DominoBoard({ s, play }: BoardProps) {
 }
 
 export const BOARDS: Record<string, (p: BoardProps) => React.ReactElement> = {
+  ...BOARDS2,
   echecs: ChessBoard,
   dames: CheckersBoard,
   puissance4: Connect4Board,

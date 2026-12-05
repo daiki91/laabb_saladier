@@ -30,6 +30,9 @@ import MotDuJourPage from './pages/solo/MotDuJourPage';
 import DefiRoomPage from './pages/DefiRoomPage';
 import LudoHome from './pages/ludo/LudoHome';
 import LudoRoomPage from './pages/ludo/LudoRoomPage';
+import { TournoiPage, TournoisPage } from './pages/events/TournoisPage';
+import { SoireeResume, SoireeRoomPage, SoireesPage } from './pages/events/SoireePages';
+import ParcoursPage from './pages/events/ParcoursPage';
 import { applyPrefs, getPrefs } from './prefs';
 import './styles.css';
 
@@ -88,6 +91,12 @@ createRoot(document.getElementById('root')!).render(
         <Route path="/m/:code" element={<DefiRoomPage />} />
         <Route path="/ludotheque" element={<LudoHome />} />
         <Route path="/j/:code" element={<LudoRoomPage />} />
+        <Route path="/tournois" element={<TournoisPage />} />
+        <Route path="/tournois/:code" element={<TournoiPage />} />
+        <Route path="/soirees" element={<SoireesPage />} />
+        <Route path="/s/:code" element={<SoireeRoomPage />} />
+        <Route path="/soiree/:code/resume" element={<SoireeResume />} />
+        <Route path="/parcours" element={<ParcoursPage />} />
         <Route path="/parametres" element={<SettingsPage />} />
         <Route path="/solo/pendu" element={<PenduPage />} />
         <Route path="/solo/memoire" element={<MemoirePage />} />
