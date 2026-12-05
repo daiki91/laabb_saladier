@@ -7,6 +7,7 @@ type Play = (type: string, payload?: unknown) => Promise<boolean>;
 export interface BoardProps {
   s: LudoState;
   play: Play;
+  free: Play;
 }
 
 /* =========================================================

@@ -37,7 +37,7 @@ function Scores({ s, scores, label = 'pts', highlight }: { s: LudoState; scores:
 /* =========================================================
    BACKGAMMON
    ========================================================= */
-export function BackgammonBoard({ s, play }: BoardProps) {
+export function BackgammonBoard({ s, play, free }: BoardProps) {
   const b = s.board as {
     points: ({ s: number; n: number } | null)[];
     bar: number[];
@@ -46,6 +46,9 @@ export function BackgammonBoard({ s, play }: BoardProps) {
     rolled: boolean;
     dice: number[];
     rolledDice: number[];
+    cubeValue: number;
+    cubeOwner: number | null;
+    cubeOffer: { by: number } | null;
     legal: { from: number | 'bar'; to: number | 'off'; die: number }[];
     score: number[];
     match: number;
@@ -100,10 +103,29 @@ export function BackgammonBoard({ s, play }: BoardProps) {
         <span className="pill">
           Match en {b.match} · {s.engine.sides?.[0]} {b.score[0]} – {b.score[1]} {s.engine.sides?.[1]}
         </span>
+        <span className="pill">
+          Videau ×{b.cubeValue}{b.cubeOwner === null ? ' · au centre' : ` · ${s.engine.sides?.[b.cubeOwner]}`}
+        </span>
         <span className="muted small">
           Course : {b.pips[me]} pas pour toi, {b.pips[1 - me]} pour l’adversaire
         </span>
       </div>
+      {b.cubeOffer && (
+        <div className="btn-row center">
+          {b.cubeOffer.by === me ? (
+            <p className="callout">Tu proposes le videau ×{b.cubeValue * 2} : en attente de la réponse adverse.</p>
+          ) : (
+            <>
+              <p className="callout">{s.engine.sides?.[b.cubeOffer.by]} propose de doubler le videau à ×{b.cubeValue * 2}.</p>
+              <button className="btn primary" onClick={() => free('take')}>Accepter (×{b.cubeValue * 2})</button>
+              <button className="btn light" onClick={() => free('drop')}>Refuser et perdre {b.cubeValue} point{b.cubeValue > 1 ? 's' : ''}</button>
+            </>
+          )}
+        </div>
+      )}
+      {!b.cubeOffer && can && !b.rolled && b.cubeValue < 64 && (b.cubeOwner === null || b.cubeOwner === me) && (
+        <button className="btn light" onClick={() => play('double')}>🎲 Proposer le videau ×{b.cubeValue * 2}</button>
+      )}
       <div className="bg-board">
         <div className="bg-half">
           <div className="bg-row">{topRow.slice(0, 6).map((p) => <Point key={p} p={p} top />)}</div>
@@ -140,7 +162,7 @@ export function BackgammonBoard({ s, play }: BoardProps) {
               {['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'][d]}
             </span>
           ))
-        ) : can ? (
+        ) : can && !b.cubeOffer ? (
           <button className="btn primary big" onClick={() => play('roll').then(() => sfx('click'))}>
             🎲 Lancer les dés
           </button>

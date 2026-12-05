@@ -87,7 +87,7 @@ Les informations privées (mains, chevalets, flottes, mot à dessiner, bonne ré
 | Stratégie | ♟️ Échecs | 1c1, 2c2 (consultation) | règles complètes, pendule, notation française, ELO |
 | Stratégie | ⚪ Dames | 1c1, 2c2 | internationale, brésilienne, anglaise ; prise majoritaire, dames volantes |
 | Affrontement | 🔴 Puissance 4 · 🚢 Bataille navale | 1c1, 2c2 | grilles personnalisées ; flotte secrète |
-| Plateau | 🎲 Backgammon | 1c1 | 2 dés, doubles, barre, blocage, sortie, « maximum de dés », gammon ; match en 1/3/5/7 points, pendule, temps par tour |
+| Plateau | 🎲 Backgammon | 1c1 | 2 dés, doubles, barre, blocage, sortie, « maximum de dés », gammon, videau jusqu’à ×64 ; match en 1/3/5/7 points, pendule, temps par tour |
 | Plateau | 🐎 Ludo / Petits chevaux | 2–4, 2c2 | sortie sur 6 (ou 6 et 1), captures, cases protégées, nombre exact, mode rapide |
 | Plateau | 🔠 Scrabble | 2–4 | dictionnaire FR/EN **vérifié par le serveur**, cases bonus, scrabble +50, échange, passe, historique, temps par tour ; variantes libre et défi |
 | Plateau | 🁫 Dominos | 2–4, 2c2 | pioche ou bloqué, score cible |

@@ -409,6 +409,7 @@ export default function LudoRoomPage() {
     return r.ok;
   }, []);
   const play: Act = useCallback((type, payload) => act('play', { type, payload }), [act]);
+  const free: Act = useCallback((type, payload) => act('free', { type, payload }), [act]);
 
   if (status === 'need-join') return <LudoJoin code={code} onJoined={() => setStatus('ok')} />;
   if (status === 'not-found' || status === 'kicked')
@@ -486,7 +487,7 @@ export default function LudoRoomPage() {
                   </button>
                 </div>
               )}
-              <div className="card board-card">{s.board && <Board s={s} play={play} />}</div>
+              <div className="card board-card">{s.board && <Board s={s} play={play} free={free} />}</div>
               {s.phase === 'playing' && s.me.seat >= 0 && (
                 <div className="btn-row">
                   {sideGame && s.settings.game !== 'bataille' && (

@@ -23,13 +23,14 @@ export const backgammon = {
   clock: true,
   turnTimer: true,
   noDraw: true,
+  free: ['take', 'drop'],
 
   options(raw = {}) {
     return { match: pick(Number(raw.match), [1, 3, 5, 7], 3) };
   },
 
   setup(o) {
-    const st = { match: o.match, score: [0, 0], game: 0, result: null, history: [] };
+    const st = { match: o.match, score: [0, 0], game: 0, result: null, history: [], cubeValue: 1, cubeOwner: null, cubeOffer: null };
     newGame(st, randomInt(2));
     return st;
   },
@@ -38,7 +39,29 @@ export const backgammon = {
   turnKey: (st) => st.turnNo,
 
   act(st, side, type, p = {}) {
+    if (type === 'take' || type === 'drop') {
+      const offer = st.cubeOffer;
+      if (!offer || side !== 1 - offer.by) fail('Aucun videau à accepter ou refuser.');
+      st.cubeOffer = null;
+      if (type === 'take') {
+        st.cubeValue *= 2;
+        st.cubeOwner = side;
+        st.history.push(`${backgammon.sides[side]} accepte le videau : x${st.cubeValue}`);
+      } else {
+        st.history.push(`${backgammon.sides[side]} refuse le videau : ${backgammon.sides[offer.by]} gagne ${st.cubeValue} point${st.cubeValue > 1 ? 's' : ''}`);
+        awardGame(st, offer.by, st.cubeValue, 'videau refusé');
+      }
+      return;
+    }
     if (side !== st.turn) fail('Ce n’est pas ton tour.');
+    if (type === 'double') {
+      if (st.rolled) fail('Le videau doit être proposé avant de lancer les dés.');
+      if (st.cubeValue >= 64) fail('Le videau a atteint sa limite.');
+      if (st.cubeOwner !== null && st.cubeOwner !== side) fail('Seul le propriétaire du videau peut le proposer.');
+      if (st.cubeOffer) fail('Une offre de videau est déjà en attente.');
+      st.cubeOffer = { by: side };
+      return;
+    }
     if (type === 'roll') {
       if (st.rolled) fail('Les dés sont déjà lancés.');
       roll(st);
@@ -73,6 +96,9 @@ export const backgammon = {
       dice: st.dice,
       rolledDice: st.rolledDice,
       legal: st.rolled ? st.firsts.map((m) => ({ from: m.from === 25 ? 'bar' : abs(st.turn, m.from), to: m.to === 0 ? 'off' : abs(st.turn, m.to), die: m.die })) : [],
+      cubeValue: st.cubeValue,
+      cubeOwner: st.cubeOwner,
+      cubeOffer: st.cubeOffer,
       moves: st.moves,
       lastTurn: st.lastTurn,
       match: st.match,
@@ -86,7 +112,21 @@ export const backgammon = {
   summary: (st) => ({ match: st.match, score: st.score, games: st.game }),
   stats: (st, side) => ({ score: st.score[side] }),
 
+  botFree(st, side) {
+    return Boolean(st.cubeOffer && st.cubeOffer.by !== side);
+  },
+
   bot(st, side, level = 'moyen') {
+    if (st.cubeOffer && st.cubeOffer.by !== side) {
+      const mine = pips(st.pos[side]);
+      const theirs = pips(st.pos[1 - side]);
+      return { type: st.cubeValue >= 4 && mine > theirs * 1.4 ? 'drop' : 'take' };
+    }
+    if (!st.rolled && st.cubeValue < 64 && (st.cubeOwner === null || st.cubeOwner === side)) {
+      const mine = pips(st.pos[side]);
+      const theirs = pips(st.pos[1 - side]);
+      if (mine * (level === 'difficile' ? 1.5 : 1.8) < theirs) return { type: 'double' };
+    }
     if (!st.rolled) return { type: 'roll' };
     const seqs = sequences(st.pos, side, st.dice);
     const max = Math.max(...seqs.map((x) => x.length));
@@ -120,6 +160,9 @@ const pips = (arr) => arr.reduce((s, n, r) => s + (r >= 1 ? n * r : 0), 0);
 
 function newGame(st, first) {
   st.game++;
+  st.cubeValue = 1;
+  st.cubeOwner = null;
+  st.cubeOffer = null;
   st.pos = [Array(26).fill(0), Array(26).fill(0)];
   for (const [r, n] of Object.entries(START)) {
     st.pos[0][r] = n;
@@ -260,6 +303,11 @@ function endGame(st, winner) {
       kind = 'backgammon';
     }
   }
+  awardGame(st, winner, pts * st.cubeValue, kind);
+}
+
+function awardGame(st, winner, pts, kind) {
+  const loser = 1 - winner;
   st.score[winner] += pts;
   st.history.push(`🏁 Manche ${st.game} : ${backgammon.sides[winner]} gagne (${kind}, +${pts})`);
   st.lastGame = { winner, pts, kind };
