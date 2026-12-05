@@ -9,15 +9,102 @@ classements général / par jeu / entre amis. Logo : `images/logo_comlaab.PNG` (
 | Page | Adresse |
 | --- | --- |
 | Accueil (rejoindre une partie avec un seul code, derniers résultats, top joueurs) | `/` |
-| Jeux | `/jeux` |
+| Jeux (rubriques Jeux de société / Jeux en solo) | `/jeux` |
+| Jeux en solo : Mot mystère, Mot du jour, Pendu, Mémoire | `/solo` |
 | **Jouer avec mes amis** : créer un salon, rejoindre par code, jeux en ligne, amis récents | `/amis` |
 | L'Imposteur : créer / rejoindre | `/imposteur` → salon `/i/CODE` |
+| Le Mot sous Pression : créer / rejoindre | `/pression` → salon `/p/CODE` |
 | Saladier : créer / rejoindre | `/saladier` → salon `/r/CODE` |
 | Assassin : créer / rejoindre | `/assassin` → salon `/a/CODE` |
 | Loup-Garou : créer / rejoindre | `/loupgarou` → salon `/l/CODE` |
+| Mini-jeux, Mot du jour, défis entre amis | `/solo`, `/solo/mot-du-jour`, `/m/CODE` |
+| Paramètres de jeu (thème, accessibilité, son) | `/parametres` |
 | Historique des parties (classement de chaque partie) | `/historique` |
 | Classement général, par jeu, entre amis | `/classement` |
 | Profil d'un joueur (par pseudo) | `/profil` |
+
+## Espace Jeux : jeux de société et mini-jeux (`/jeux`)
+
+La page Jeux a deux rubriques : **🎲 Jeux de société** (L'Imposteur, Saladier, Assassin, Loup-Garou, Mot sous Pression : salons multijoueurs)
+et **🧩 Mini-jeux** (rubrique `/solo`). Le classement et l'historique distinguent les deux familles.
+
+### Mini-jeux
+
+| Jeu | Adresse | Principe | Points de partie |
+| --- | --- | --- | --- |
+| 🔤 Mot mystère | `/solo/mot-mystere` | Motus : 5, 6 ou 7 lettres, 4 à 6 essais, vert / jaune / gris | 100, 80, 65, 50, 35, 20 selon l'essai × difficulté (×1,15 / ×1,3) × essais (×1,1 / ×1,2) × sans 1re lettre (×1,2), −15 par indice, bonus de rapidité ≤ 20 |
+| 📅 Mot du jour | `/solo/mot-du-jour` | Le même mot pour tous, **une seule tentative par jour et par pseudo** (abandon = raté), règles officielles fixes | 150, 120, 100, 80, 60, 40 |
+| 🪢 Pendu | `/solo/pendu` | 10 thèmes (Afrique, géographie, sports, cinéma, sciences, cuisine, animaux, histoire, éducation, culture) ou aléatoire, 5 / 7 / 10 erreurs, 3 indices progressifs | 50 − 5 par erreur, +20 sans erreur, rapidité ≤ 15, −10 par indice, × erreurs (5 : ×1,3 ; 10 : ×0,8), × accents (×1,2) |
+| 🃏 Mémoire | `/solo/memoire` | 4×4 (8 paires), 5×4 (10), 6×6 (18), 8 thèmes de cartes | 10 par paire, +10 / +20 aux séries de 3 et 5, −2 par erreur (option), +50 sans erreur, récompense 50 / 100 / 180 |
+
+**Configurer une partie** (composant commun `MiniConfig`) : mini-jeu, mode (solo, duel, groupe, coopération), difficulté
+(préréglage), chronomètre, langue (français / anglais), options propres au jeu et résumé de la partie avant de lancer.
+
+- Mot mystère : longueur 5/6/7, mots courants ou rares, 1re lettre affichée ou non, 4/5/6 essais, chrono 1 à 5 min, indices
+  (révéler une lettre, −15), FR/EN. Chaque proposition doit être un mot du dictionnaire (FR : `an-array-of-french-words`,
+  EN : `an-array-of-english-words`).
+- Pendu : thème ou aléatoire, 5/7/10 erreurs, indices on/off, chrono, mots courts / moyens / longs, langue, accents
+  (ignorés par défaut ; s'ils sont activés, É, È, À… sont des lettres à part).
+- Mémoire : grille, thème des cartes, temps limité ou partie libre, chrono visible ou non, aperçu des cartes 3 ou 5 s,
+  pénalités d'erreur, animation de retournement (3D, fondu, aucune — dans les Paramètres).
+- **Partie classée ou entraînement** : une partie d'entraînement n'est pas enregistrée.
+- **Le Mot du jour garde des règles officielles** identiques pour tous (français, 6 essais, 1re lettre donnée, sans indice ni chrono) :
+  série de victoires, calendrier des défis passés (le mot d'un jour passé est révélé, on ne rejoue pas), partage de la grille
+  🟩🟨⬜, classements jour / semaine / mois, filtre « Entre amis », statistiques des autres masquables jusqu'à ce qu'on ait joué,
+  rappel quotidien (fichier calendrier `.ics` et notification quand l'onglet est ouvert).
+- **Défis entre amis** (salon `/m/CODE`) : duel ou groupe (chacun sa grille, même mot / même tirage, on voit la progression
+  des autres sans les lettres) ; Mémoire en duel au tour par tour (une paire trouvée fait rejouer) ; Pendu et Mémoire en
+  coopération (score d'équipe). Chat, vocal, revanche ; le résultat est enregistré dans l'historique (jeu « Défi »).
+- **Progression** (`/profil`) : XP, niveaux, succès (Premiers pas, Esprit vif, Fidèle, En feu, Lexicographe, Sans faute,
+  Mémoire d'or, Fin limier, Sociable), statistiques par mini-jeu.
+- **Classement mini-jeux** : par jeu = meilleur score de partie ; général = total des **points normalisés sur 100**
+  (score ÷ score de référence du jeu), pour qu'aucun jeu ne domine. Filtres période et « Entre amis ».
+- **Le serveur reste l'arbitre** (`server/src/minigames.js`, `solo.js`, `defi.js`) : mot secret, cartes, chrono et score ne
+  quittent jamais le serveur. Une partie en cours reprend après un rechargement de page.
+- API : `GET /api/solo/leaderboard?game=&period=&friendsOf=`, `GET /api/solo/daily?date=&friendsOf=`,
+  `GET /api/solo/daily/board?period=week|month`, `GET /api/solo/daily/history?name=`, `GET /api/players/:name/progress`.
+  Socket.IO : `solo:start|act|get|quit`, `defi:create|join|resume|action`.
+
+### Paramètres de jeu (`/parametres`, ⚙️ dans la barre du haut)
+
+Thème clair / sombre / automatique, contraste élevé, taille du texte, animations réduites, animation des cartes, sons et
+musique, préférences par défaut des mini-jeux (difficulté, langue, chrono, partie classée), masquer les stats du Mot du jour,
+rappel quotidien. Les réglages sont gardés dans le navigateur.
+
+> Après mise à jour : relancer `npm install` dans `server/` (nouveau dictionnaire anglais). La table `daily_participations`
+> est créée automatiquement au démarrage.
+
+## Le Mot sous Pression (`/pression` → salon `/p/CODE`)
+
+Jeu de société en ligne de 2 à 12 joueurs : chacun ajoute une lettre à tour de rôle en ayant un mot secret en tête ;
+on peut **contester** le joueur qui a posé la dernière lettre. Tout le monde commence avec **100 points**.
+
+| Action (à son tour) | Conséquence |
+| --- | --- |
+| Ajouter une lettre cohérente | 0 point perdu |
+| Lettre impossible (aucun mot du dictionnaire ne commence par la séquence) | −10, lettre refusée (réglable) |
+| Temps écoulé / passer son tour | −10 |
+| Mot terminé valide (séquence complète + au plus une lettre) | +5, fin de manche |
+| Mot terminé inexistant, trop court ou déjà joué | −10, fin de manche |
+| Contester : le contesté révèle un mot valide qui commence par la séquence (même incomplet : CHA → CHAT) | contestataire −10 |
+| Contester : mot inexistant, incohérent, trop court, différent de celui annoncé, « pas de mot » ou pas de réponse | contesté −10 |
+
+- Après une contestation ou un mot terminé, la manche s'arrête et la suivante commence avec le joueur qui suit le pénalisé.
+- **Engagement du mot secret** : en posant sa lettre, le téléphone n'envoie que l'empreinte SHA-256 de « sel:MOT ».
+  Le serveur ne connaît donc pas le mot avant une contestation, et le joueur ne peut pas en changer après coup
+  (empreinte vérifiée à la révélation). Le mot reste sur l'appareil (`localStorage`), même après un rechargement.
+- **Dictionnaire commun** : paquet `an-array-of-french-words` (licence MIT), ~319 000 formes normalisées
+  (sans accents, avec pluriels et conjugaisons), chargé au démarrage (`server/src/dictionary.js`).
+- Une seule contestation à la fois (le premier qui clique), actions périmées refusées (numéro de tour), score jamais
+  sous 0, à 0 point éliminé et spectateur (canal vocal et chat des spectateurs).
+- Modes **survie** (le dernier en lice gagne) et **classement** (N manches, le meilleur score gagne). Réglages de l'hôte :
+  points de départ, pénalité, bonus, chronos (jouer / révéler), longueur minimale des mots, vérification automatique
+  des lettres, contestation ouverte à tous, interdiction des mots répétés. Revanche avec le même salon.
+- Connexion : place gardée 90 s (au-delà, forfait) ; si l'hôte est absent 30 s, le rôle passe à un joueur connecté.
+- Historique : score final, lettres posées, contestations gagnées/perdues, bluffs démasqués, mots terminés, fil des manches.
+  Points au classement : 5 pour le vainqueur, +2 si encore en lice.
+- Socket.IO : `pression:create|join|resume`, puis `pression:action` : `ready`, `letter`, `challenge`, `reveal`, `no-word`,
+  `finish`, `pass`, `chat` · hôte : `settings:update`, `player:kick`, `host:transfer`, `game:start`, `next`, `game:finish`, `game:restart`.
 
 ## Jouer avec mes amis (`/amis`)
 

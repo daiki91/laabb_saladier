@@ -8,6 +8,7 @@ import { GAME_INFO, type GameKey, type LeaderRow } from './shared';
 
 /** Jeux jouables en ligne, dans l'ordre où on les propose. */
 const ONLINE_GAMES: { key: GameKey; to: string; badge: string; line: string; voice: string }[] = [
+  { key: 'pression', to: '/pression', badge: 'Nouveau', line: 'Une lettre chacun, bluff et contestations.', voice: 'Vocal ouvert pour mettre la pression · canal spectateurs pour les éliminés' },
   { key: 'imposteur', to: '/imposteur', badge: 'Nouveau', line: 'Bluff, déduction et mots secrets.', voice: 'Micros coupés pendant le vote · canal spectateurs pour les éliminés' },
   { key: 'loupgarou', to: '/loupgarou', badge: 'En ligne', line: 'Villageois contre loups-garous.', voice: 'Tanière privée pour les loups la nuit · cimetière pour les morts' },
   { key: 'assassin', to: '/assassin', badge: 'Mode en ligne', line: 'Civils, médecin et détective contre assassins.', voice: 'Repaire secret des assassins la nuit · canal des morts' },
@@ -78,7 +79,7 @@ export default function FriendsPage() {
                 {GAME_INFO[g.key].icon}
               </div>
               <div className="online-game-body">
-                <span className={`badge ${g.key === 'imposteur' ? 'new' : 'ok'}`}>{g.badge}</span>
+                <span className={`badge ${g.badge === 'Nouveau' ? 'new' : 'ok'}`}>{g.badge}</span>
                 <h3>{GAME_INFO[g.key].name}</h3>
                 <p>{g.line}</p>
                 <small className="muted">🎙️ {g.voice}</small>

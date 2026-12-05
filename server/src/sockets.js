@@ -2,8 +2,11 @@ import { Room, rooms, GameError } from './game.js';
 import { AssassinRoom } from './assassin.js';
 import { WerewolfRoom } from './werewolf.js';
 import { ImposterRoom } from './imposter.js';
-import { assassinRooms, werewolfRooms, imposterRooms, gameOfCode, cleanCode } from './registry.js';
+import { PressionRoom } from './pression.js';
+import { DefiRoom } from './defi.js';
+import { assassinRooms, werewolfRooms, imposterRooms, pressionRooms, defiRooms, gameOfCode, cleanCode } from './registry.js';
 import { setupVoice, syncVoice, leaveVoice } from './voice.js';
+import { setupSolo } from './solo.js';
 import * as auth from './auth.js';
 
 /** Envoie à chaque appareil la vue qui correspond à son rôle (jamais un état commun avec des secrets). */
@@ -103,6 +106,45 @@ const I_ADMIN = {
   'game:restart': (room) => room.restart(),
 };
 
+const P_PLAYER = {
+  ready: (room, m, p) => room.setReady(m.key, p?.ready !== false),
+  letter: (room, m, p) => room.letter(m.key, p ?? {}),
+  challenge: (room, m, p) => room.challengeLast(m.key, p ?? {}),
+  reveal: (room, m, p) => room.reveal(m.key, p ?? {}),
+  'no-word': (room, m) => room.noWord(m.key),
+  finish: (room, m, p) => room.finishWord(m.key, p ?? {}),
+  pass: (room, m, p) => room.pass(m.key, p ?? {}),
+  chat: (room, m, p) => room.sendChat(m.key, p?.channel, p?.text),
+};
+
+const P_ADMIN = {
+  ...P_PLAYER, // l'hôte joue comme les autres
+  'settings:update': (room, _m, p) => room.updateSettings(p),
+  'player:kick': (room, _m, p) => kickFrom(room, p?.key),
+  'host:transfer': (room, _m, p) => room.transferHost(p?.key),
+  'game:start': (room) => room.start(),
+  next: (room) => room.next(),
+  'game:finish': (room) => room.finish(),
+  'game:restart': (room) => room.restart(),
+};
+
+const D_PLAYER = {
+  ready: (room, m, p) => room.setReady(m.key, p?.ready !== false),
+  play: (room, m, p) => room.play(m.key, p ?? {}),
+  chat: (room, m, p) => room.sendChat(m.key, p?.channel, p?.text),
+};
+
+const D_ADMIN = {
+  ...D_PLAYER,
+  'settings:update': (room, _m, p) => room.updateSettings(p),
+  'player:kick': (room, _m, p) => kickFrom(room, p?.key),
+  'host:transfer': (room, _m, p) => room.transferHost(p?.key),
+  'game:start': (room) => room.start(),
+  'turn:skip': (room) => room.skipTurn(),
+  'game:finish': (room) => room.stop(),
+  'game:restart': (room) => room.restart(),
+};
+
 function kickFrom(room, key) {
   const kicked = room.kick(key);
   for (const s of room.sockets) {
@@ -118,6 +160,8 @@ const ROLE_GAMES = [
   { prefix: 'assassin', label: 'Assassin', Room: AssassinRoom, rooms: assassinRooms, player: A_PLAYER, admin: A_ADMIN },
   { prefix: 'loupgarou', label: 'Loup-Garou', Room: WerewolfRoom, rooms: werewolfRooms, player: W_PLAYER, admin: W_ADMIN },
   { prefix: 'imposteur', label: 'L’Imposteur', Room: ImposterRoom, rooms: imposterRooms, player: I_PLAYER, admin: I_ADMIN },
+  { prefix: 'pression', label: 'Le Mot sous Pression', Room: PressionRoom, rooms: pressionRooms, player: P_PLAYER, admin: P_ADMIN },
+  { prefix: 'defi', label: 'Défi mini-jeux', Room: DefiRoom, rooms: defiRooms, player: D_PLAYER, admin: D_ADMIN },
 ];
 
 function registerRoleGame(socket, g) {
@@ -335,6 +379,9 @@ export function setupSockets(io) {
 
     /* ------------- Chat vocal en direct (tous les salons) ------------- */
     setupVoice(io, socket);
+
+    /* ------------- Jeux en solo (le serveur reste l'arbitre) ------------- */
+    setupSolo(socket);
 
     socket.on('disconnect', () => {
       const room = socket.data.room;

@@ -7,6 +7,89 @@ import { getPseudo, savePseudo } from '../socket';
 import { AdminLogin } from './SaladierHome';
 import { GAME_INFO, fmtDay, type GameKey } from './shared';
 
+interface Progress {
+  xp: number;
+  level: number;
+  from: number;
+  to: number;
+  played: number;
+  wins: number;
+  winRate: number;
+  daily: { current: number; best: number; playCurrent: number; playBest: number };
+  byGame: Record<string, { played: number; wins: number; best: number }>;
+  badges: { key: string; icon: string; label: string; desc: string; target: number; progress: number; got: boolean }[];
+}
+
+/** Niveau, XP, succès et statistiques des mini-jeux. */
+function ProgressCard({ name }: { name: string }) {
+  const [g, setG] = useState<Progress | null>(null);
+  useEffect(() => {
+    getJson<Progress>(`/api/players/${encodeURIComponent(name)}/progress`)
+      .then(setG)
+      .catch(() => setG(null));
+  }, [name]);
+  if (!g) return null;
+  const pct = Math.round(((g.xp - g.from) / Math.max(1, g.to - g.from)) * 100);
+  const minis = (['motmystere', 'pendu', 'memoire'] as const).filter((k) => g.byGame[k]);
+  return (
+    <>
+      <section className="card level-card">
+        <div className="level-badge">
+          <small>Niveau</small>
+          <b>{g.level}</b>
+        </div>
+        <div className="grow">
+          <div className="row-between">
+            <strong>{g.xp.toLocaleString('fr-FR')} XP</strong>
+            <span className="muted small">{(g.to - g.xp).toLocaleString('fr-FR')} XP avant le niveau {g.level + 1}</span>
+          </div>
+          <div className="xp-bar">
+            <span style={{ width: `${pct}%` }} />
+          </div>
+          <p className="muted small">
+            🔥 Série au Mot du jour : {g.daily.current} jour{g.daily.current > 1 ? 's' : ''} · meilleure série : {g.daily.best} · {g.winRate}% de réussite sur {g.played} parties
+          </p>
+        </div>
+      </section>
+      <section className="card">
+        <h3>🏅 Succès</h3>
+        <div className="badges">
+          {g.badges.map((b) => (
+            <div key={b.key} className={`badge-card ${b.got ? 'got' : ''}`} title={b.desc}>
+              <span className="badge-icon">{b.icon}</span>
+              <strong>{b.label}</strong>
+              <small>{b.desc}</small>
+              <div className="xp-bar thin">
+                <span style={{ width: `${(100 * b.progress) / b.target}%` }} />
+              </div>
+              <small className="muted">
+                {b.progress}/{b.target}
+              </small>
+            </div>
+          ))}
+        </div>
+      </section>
+      {minis.length > 0 && (
+        <section className="card">
+          <h3>📊 Statistiques des mini-jeux</h3>
+          <div className="per-game-grid">
+            {minis.map((k) => (
+              <div key={k} className="per-game">
+                <span className="mini-icon">{GAME_INFO[k].icon}</span>
+                <strong className="grow">{GAME_INFO[k].name}</strong>
+                <span className="small muted">
+                  {g.byGame[k].played} parties · {Math.round((100 * g.byGame[k].wins) / g.byGame[k].played)}% réussies
+                </span>
+                <b>record {g.byGame[k].best}</b>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
 interface Profile {
   database: boolean;
   key: string;
@@ -73,6 +156,7 @@ export default function ProfilePage() {
               Ses parties
             </Link>
           </section>
+          <ProgressCard name={p.name} />
           <div className="kpis">
             <div className="kpi">
               <b>{p.total.played}</b>

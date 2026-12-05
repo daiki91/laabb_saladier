@@ -390,3 +390,269 @@ export interface VoiceState {
   note?: string | null;
   peers: VoicePeer[];
 }
+
+/* ---------------------------- Mini-jeux (solo et défis) ---------------------------- */
+export type SoloStatus = 'playing' | 'won' | 'lost' | 'quit';
+export type Mark = 'ok' | 'near' | 'no';
+export type MiniKey = 'motmystere' | 'pendu' | 'memoire';
+
+export interface MysteryOptions {
+  mode?: 'daily' | 'free';
+  lang: 'fr' | 'en';
+  length: number;
+  difficulty: 'facile' | 'moyen' | 'difficile';
+  firstLetter: boolean;
+  tries: number;
+  timer: number;
+  hints: boolean;
+  ranked: boolean;
+}
+export interface HangmanOptions {
+  lang: 'fr' | 'en';
+  category: string;
+  difficulty: 'facile' | 'moyen' | 'difficile';
+  errors: number;
+  hints: boolean;
+  timer: number;
+  length: 'all' | 'court' | 'moyen' | 'long';
+  accents: boolean;
+  ranked: boolean;
+}
+export interface MemoryOptions {
+  level: 'facile' | 'moyen' | 'expert';
+  theme: string;
+  timeLimit: number;
+  showTimer: boolean;
+  preview: number;
+  penalties: boolean;
+  ranked: boolean;
+}
+
+interface SoloBase {
+  id: string;
+  game: MiniKey;
+  name: string;
+  status: SoloStatus;
+  serverNow: number;
+  startedAt: number;
+  deadline: number | null;
+  seconds: number;
+  score: number | null;
+  rating: number | null;
+  ranked: boolean;
+  matchId: string | null;
+}
+
+export interface MysteryBoard {
+  options: MysteryOptions;
+  mode: 'daily' | 'free';
+  date: string | null;
+  length: number;
+  maxTries: number;
+  guesses: { word: string; marks: Mark[] }[];
+  keys: Record<string, Mark>;
+  hint: (string | null)[];
+  hintsUsed: number;
+  word: string | null;
+}
+export interface HangmanBoard {
+  options: HangmanOptions;
+  mask: { ch: string | null; letter: boolean }[];
+  category: string | null;
+  categoryIcon: string | null;
+  clues: string[];
+  firstLetterHint: boolean;
+  hintsUsed: number;
+  tried: string[];
+  wrongLetters: string[];
+  wrong: number;
+  lives: number;
+  accents: boolean;
+  lengthIgnored: boolean;
+  word: string | null;
+}
+export interface MemoryBoard {
+  options: MemoryOptions;
+  level: 'facile' | 'moyen' | 'expert';
+  levelLabel: string;
+  themeLabel: string;
+  cols: number;
+  cards: (string | null)[];
+  matched: number[];
+  first: number | null;
+  lastMiss: [number, number] | null;
+  moves: number;
+  misses: number;
+  streak: number;
+  pairs: number;
+  found: number;
+  previewUntil: number | null;
+  liveScore: number;
+}
+
+export interface MysteryView extends SoloBase, MysteryBoard {
+  game: 'motmystere';
+}
+export interface HangmanView extends SoloBase, HangmanBoard {
+  game: 'pendu';
+}
+export interface MemoryView extends SoloBase, MemoryBoard {
+  game: 'memoire';
+}
+export type SoloView = MysteryView | HangmanView | MemoryView;
+
+/* ---------------------------- Défi mini-jeux (salon) ---------------------------- */
+export type DefiMode = 'duel' | 'groupe' | 'coop';
+export interface DefiState {
+  game: 'defi';
+  code: string;
+  name: string;
+  phase: 'lobby' | 'playing' | 'finished';
+  settings: { game: MiniKey; mode: DefiMode; maxPlayers: number; options: Record<string, unknown> };
+  modes: Record<MiniKey, DefiMode[]>;
+  capacity: number;
+  turnBased: boolean;
+  serverNow: number;
+  startedAt: number | null;
+  endsAt: number | null;
+  hostKey: string;
+  hostName: string;
+  players: { key: string; name: string; host: boolean; connected: boolean; spectator: boolean; ready: boolean }[];
+  turn: { key: string; name: string } | null;
+  progress:
+    | { key: string; name: string; status: SoloStatus; score: number | null; tries?: number; maxTries?: number; grid?: Mark[][]; found?: number; total?: number; wrong?: number; lives?: number; pairs?: number; moves?: number }[]
+    | null;
+  contrib: { key: string; name: string; pairs: number; letters: number; score: number }[] | null;
+  shared: (MysteryBoard | HangmanBoard | MemoryBoard) | null;
+  sharedStatus: SoloStatus | null;
+  results: {
+    coop: boolean;
+    team: number | null;
+    won: boolean | null;
+    word: string | null;
+    rows: { key: string; name: string; score: number; status: SoloStatus; seconds: number; rank: number; winner: boolean; detail: Record<string, number> }[];
+  } | null;
+  matchId: string | null;
+  chat: Record<string, ChatMsg[]>;
+  chatWrite?: string[];
+  log: { at: number; text: string }[];
+  me: { role: 'admin' | 'player' | 'spectator' | 'screen'; key?: string; name?: string; isHost?: boolean; ready?: boolean; inGame?: boolean; myTurn?: boolean };
+  mine: ((MysteryBoard | HangmanBoard | MemoryBoard) & { status: SoloStatus; score: number | null }) | null;
+}
+
+/* ---------------------------- Le Mot sous Pression ---------------------------- */
+export type PPhase = 'lobby' | 'playing' | 'challenge' | 'result' | 'finished';
+
+export interface PSettings {
+  maxPlayers: number;
+  startScore: number;
+  penalty: number;
+  bonus: number;
+  mode: 'survie' | 'classement';
+  rounds: number;
+  turnSeconds: number;
+  revealSeconds: number;
+  minWordLength: number;
+  autoCheck: boolean;
+  openChallenge: boolean;
+  noRepeat: boolean;
+}
+
+export interface PStats {
+  letters: number;
+  challengesWon: number;
+  challengesLost: number;
+  defended: number;
+  caught: number;
+  words: number;
+  penalties: number;
+}
+
+export interface PPlayer {
+  key: string;
+  name: string;
+  host: boolean;
+  connected: boolean;
+  spectator: boolean;
+  ready: boolean;
+  score: number;
+  alive: boolean | null;
+  forfeit: boolean;
+  stats: PStats;
+}
+
+export interface PResult {
+  type: 'challenge' | 'finish';
+  ok: boolean;
+  reason?: string;
+  word?: string | null;
+  by: string;
+  target?: string;
+  loser?: string;
+  seq?: string;
+  bonus?: number;
+  examples?: string[] | null;
+  manche: number;
+  sequence: string;
+}
+
+export interface PEvent {
+  at: number;
+  type: 'manche' | 'letter' | 'incoherent' | 'timeout' | 'pass' | 'challenge' | 'reveal' | 'finish' | 'penalty' | 'eliminated' | 'forfeit';
+  name: string;
+  letter?: string;
+  seq?: string;
+  target?: string;
+  word?: string | null;
+  ok?: boolean;
+  reason?: string;
+  amount?: number;
+  score?: number;
+  manche?: number;
+}
+
+export interface PressionState {
+  game: 'pression';
+  code: string;
+  name: string;
+  phase: PPhase;
+  phaseLabel: string;
+  settings: PSettings;
+  serverNow: number;
+  endsAt: number | null;
+  timerTotal: number | null;
+  hostKey: string;
+  hostName: string;
+  manche: number;
+  players: PPlayer[];
+  order: { key: string; name: string; alive: boolean }[];
+  sequence: { letter: string; key: string; name: string }[];
+  turn: { key: string; name: string; next: string } | null;
+  turnNo: number;
+  lastPlayer: { key: string; name: string } | null;
+  challenge: { byKey: string; by: string; targetKey: string; target: string; seq: string } | null;
+  lastResult: PResult | null;
+  timeline: PEvent[];
+  history: PResult[];
+  usedWords: string[];
+  ranking: { key: string; name: string; score: number; alive: boolean }[];
+  winners: string[] | null;
+  finishReason: string | null;
+  matchId: string | null;
+  log: { at: number; text: string }[];
+  chat: Record<string, ChatMsg[]>;
+  chatWrite?: string[];
+  me: {
+    role: 'admin' | 'player' | 'spectator' | 'screen';
+    key?: string;
+    name?: string;
+    isHost?: boolean;
+    ready?: boolean;
+    inGame?: boolean;
+    alive?: boolean | null;
+    score?: number;
+    myTurn?: boolean;
+    canChallenge?: boolean;
+    challenged?: boolean;
+  };
+}

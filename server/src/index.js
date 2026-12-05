@@ -17,8 +17,11 @@ const storage = await import('./storage.js');
 const auth = await import('./auth.js');
 const monitoring = await import('./monitoring.js');
 const matches = await import('./matches.js');
+const solo = await import('./solo.js');
+const progress = await import('./progress.js');
 const { assassinRooms, werewolfRooms, imposterRooms } = await import('./registry.js');
 const voice = await import('./voice.js');
+const dictionary = await import('./dictionary.js');
 
 const PORT = Number(process.env.PORT) || 3001;
 const app = express();
@@ -45,6 +48,10 @@ app.get('/api/config', (_req, res) => {
 app.use('/api', monitoring.router);
 // Historique commun COMLAAB, classements, profils
 app.use('/api', matches.router);
+// Jeux en solo : classements publics (meilleurs scores, mot du jour)
+app.use('/api', solo.router);
+// Profil : XP, niveaux, succès, séries
+app.use('/api', progress.router);
 
 // Récapitulatif d'une partie terminée : lien signé vers Neon Object Storage
 app.get('/api/games/:id/recap', async (req, res) => {
@@ -109,6 +116,7 @@ const io = new Server(server, { cors: { origin: origins?.length ? origins : true
 await db.migrate();
 await loadPairHistory();
 await storage.check();
+dictionary.warmUp(); // ~1 s : dictionnaire français du Mot sous Pression
 console.log(auth.enabled ? `[auth] Neon Auth actif : ${auth.publicUrl}` : '[auth] Neon Auth non configuré : création de salon sans compte.');
 setupSockets(io);
 

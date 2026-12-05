@@ -110,7 +110,7 @@ ALTER TABLE words         ADD COLUMN IF NOT EXISTS found_mime_at TIMESTAMPTZ;
 CREATE TABLE IF NOT EXISTS matches (
   id               TEXT PRIMARY KEY,
   number           SERIAL UNIQUE,              -- affiché « COM-024 »
-  game             TEXT NOT NULL,              -- saladier | assassin | loupgarou | imposteur
+  game             TEXT NOT NULL,              -- saladier | assassin | loupgarou | imposteur | pression | defi | motmystere | pendu | memoire
   room_code        TEXT,
   room_name        TEXT,
   admin_name       TEXT,
@@ -227,4 +227,13 @@ CREATE TABLE IF NOT EXISTS game_events (
   actor_key  TEXT,
   target_key TEXT,
   at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Mot du jour : une seule participation par pseudo et par jour (contrainte unique, anti-triche)
+CREATE TABLE IF NOT EXISTS daily_participations (
+  day        TEXT NOT NULL,
+  name_key   TEXT NOT NULL,
+  session_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (day, name_key)
 );

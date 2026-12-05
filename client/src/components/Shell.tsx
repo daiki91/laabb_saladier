@@ -39,6 +39,9 @@ export function Navbar() {
           </NavLink>
         ))}
       </nav>
+      <NavLink to="/parametres" className="navbar-gear" aria-label="Paramètres de jeu" title="Paramètres de jeu">
+        ⚙️
+      </NavLink>
     </header>
     {/* Sur téléphone : navigation en bas de l'écran, à portée de pouce */}
     <nav className="tabbar" aria-label="Navigation principale">
@@ -91,7 +94,8 @@ export default function Shell({ children, wide = false }: { children: ReactNode;
             <Logo />
             <span className="muted small">La plateforme de jeux multijoueurs de la communauté COMLAAB.</span>
             <span className="small">
-              <Link to="/amis">Jouer avec mes amis</Link> · <Link to="/imposteur">L’Imposteur</Link> · <Link to="/saladier">Saladier</Link> ·{' '}
+              <Link to="/amis">Jouer avec mes amis</Link> · <Link to="/solo">Mini-jeux</Link> · <Link to="/solo/mot-du-jour">Mot du jour</Link> · <Link to="/parametres">Paramètres</Link> · <Link to="/imposteur">L’Imposteur</Link> ·{' '}
+              <Link to="/saladier">Saladier</Link> ·{' '}
               <Link to="/assassin">Assassin</Link> · <Link to="/loupgarou">Loup-Garou</Link> · <Link to="/monitoring">Monitoring</Link> ·{' '}
               <Link to="/mots">Banque de mots</Link> · <Link to="/binomes">Binômes</Link>
             </span>

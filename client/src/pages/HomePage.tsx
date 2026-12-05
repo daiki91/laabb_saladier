@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { getJson } from '../api';
 import Shell from '../components/Shell';
 import { emit, getPseudo, savePseudo, saveToken } from '../socket';
-import { GAME_INFO, GAME_KEYS, GAME_PATH, ROOM_PATH, type GameKey, type MatchRow, type LeaderRow, fmtDay } from './shared';
+import { GAME_INFO, GAME_KEYS, GAME_PATH, ROOM_PATH, SOLO_KEYS, type SocialKey, type MatchRow, type LeaderRow, fmtDay } from './shared';
 
 /** Rejoindre n'importe quelle partie COMLAAB avec un seul code. */
 export function UniversalJoin() {
@@ -21,7 +21,7 @@ export function UniversalJoin() {
       setBusy(false);
       return setError(look.error ?? 'Code inconnu.');
     }
-    const game = (look as unknown as { game: GameKey }).game;
+    const game = (look as unknown as { game: SocialKey }).game;
     const res = await emit(game === 'saladier' ? 'room:join' : `${game}:join`, { code, name });
     setBusy(false);
     if (!res.ok || !res.code || !res.token) return setError(res.error ?? 'Erreur');
@@ -89,7 +89,7 @@ export default function HomePage() {
 
       <section>
         <div className="section-head">
-          <h2>Nos jeux</h2>
+          <h2>🎲 Jeux de société</h2>
           <Link to="/jeux">Tous les jeux →</Link>
         </div>
         <div className="game-cards">
@@ -106,6 +106,25 @@ export default function HomePage() {
               </div>
             </Link>
           ))}
+        </div>
+      </section>
+
+      <section>
+        <div className="section-head">
+          <h2>🧩 Mini-jeux</h2>
+          <Link to="/solo">Tous les mini-jeux →</Link>
+        </div>
+        <div className="solo-strip">
+          {SOLO_KEYS.map((g) => (
+            <Link key={g} to={GAME_PATH[g]} className={`solo-chip ${g}`}>
+              <span aria-hidden>{GAME_INFO[g].icon}</span>
+              <strong>{GAME_INFO[g].name}</strong>
+            </Link>
+          ))}
+          <Link to="/solo/mot-du-jour" className="solo-chip daily">
+            <span aria-hidden>📅</span>
+            <strong>Mot du jour</strong>
+          </Link>
         </div>
       </section>
 

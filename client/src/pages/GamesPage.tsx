@@ -1,8 +1,15 @@
 import { Link } from 'react-router-dom';
 import Shell from '../components/Shell';
 import { UniversalJoin } from './HomePage';
+import { GAME_INFO, GAME_PATH, SOLO_KEYS } from './shared';
 
 const RULES = {
+  pression: [
+    'Chacun ajoute une lettre à tour de rôle, avec un mot secret en tête (scellé sur son téléphone).',
+    'Tu crois que le joueur précédent bluffe ? Conteste : il doit révéler son mot.',
+    'Mot valide : le contestataire perd 10 points. Sinon, c’est le bluffeur.',
+    '100 points au départ, à 0 on est éliminé. Mot terminé : +5.',
+  ],
   imposteur: [
     'Tout le monde reçoit le même mot secret… sauf un ou plusieurs imposteurs.',
     'Imposteur avec un mot proche (Lune au lieu d’Étoile) ou sans aucun mot.',
@@ -36,10 +43,50 @@ export default function GamesPage() {
       <div className="page-head">
         <div>
           <h1>Jeux</h1>
-          <p className="muted">Chaque jeu a son interface, ses règles et ses salons. L'hôte crée le salon et partage le code ; tous les salons ont un chat vocal intégré.</p>
+          <p className="muted">Deux espaces : les jeux de société, à plusieurs dans un salon, et les mini-jeux, en solo ou en défi entre amis.</p>
         </div>
+        <nav className="chips" aria-label="Rubriques">
+          <a className="chip" href="#societe">
+            🎲 Jeux de société
+          </a>
+          <a className="chip" href="#solo">
+            🧩 Mini-jeux
+          </a>
+        </nav>
       </div>
+
+      <section id="societe" className="games-family">
+        <div className="family-head">
+          <span className="family-icon">🎲</span>
+          <div>
+            <h2>Jeux de société</h2>
+            <p className="muted">À plusieurs, dans un salon privé : l’hôte crée le salon et partage le code. Chat vocal intégré dans tous les salons.</p>
+          </div>
+          <Link className="btn ghost" to="/amis">
+            🎧 Jouer avec mes amis
+          </Link>
+        </div>
       <div className="games-showcase">
+        <article className="showcase pression">
+          <div className="showcase-art" aria-hidden>
+            🔥
+          </div>
+          <div className="showcase-body">
+            <span className="badge new">Nouveau · en ligne</span>
+            <h2>Le Mot sous Pression</h2>
+            <p className="lead">Une lettre chacun, du bluff, et des contestations qui coûtent cher.</p>
+            <ul className="rules">
+              {RULES.pression.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+            <div className="btn-row">
+              <Link className="btn press big" to="/pression">
+                Jouer au Mot sous Pression
+              </Link>
+            </div>
+          </div>
+        </article>
         <article className="showcase imposteur">
           <div className="showcase-art" aria-hidden>
             🕵️
@@ -128,6 +175,43 @@ export default function GamesPage() {
         </article>
       </div>
       <UniversalJoin />
+      </section>
+
+      <section id="solo" className="games-family">
+        <div className="family-head">
+          <span className="family-icon">🧩</span>
+          <div>
+            <h2>Mini-jeux</h2>
+            <p className="muted">Mot mystère, Mot du jour, Pendu et Mémoire : seul, en duel, en groupe ou en coopération. Chaque partie classée compte au classement, visible par tous.</p>
+          </div>
+          <Link className="btn ghost" to="/classement?f=solo">
+            🏆 Classement
+          </Link>
+        </div>
+        <Link to="/solo/mot-du-jour" className="daily-banner">
+          <span className="daily-icon">📅</span>
+          <span className="grow">
+            <strong>Mot du jour</strong>
+            <small>Le même mot pour tout le monde, une seule tentative par jour.</small>
+          </span>
+          <span className="btn primary">Jouer</span>
+        </Link>
+        <div className="online-games three">
+          {SOLO_KEYS.map((g) => (
+            <Link key={g} to={GAME_PATH[g]} className={`online-game solo ${g}`}>
+              <div className="online-game-art" aria-hidden>
+                {GAME_INFO[g].icon}
+              </div>
+              <div className="online-game-body">
+                <span className="badge ok">Solo</span>
+                <h3>{GAME_INFO[g].name}</h3>
+                <p>{GAME_INFO[g].tagline}</p>
+                <small className="muted">{GAME_INFO[g].players}</small>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
     </Shell>
   );
 }

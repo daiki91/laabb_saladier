@@ -40,13 +40,31 @@ export function recordMatch(m) {
   }
 }
 
+/** Le joueur et toutes les personnes avec qui il a déjà partagé une partie terminée. */
+export async function friendKeys(me) {
+  const { rows } = await db.query(
+    `SELECT DISTINCT p2.name_key AS key
+       FROM match_players p1 JOIN match_players p2 ON p2.match_id = p1.match_id
+       JOIN matches m ON m.id = p1.match_id
+      WHERE p1.name_key = $1 AND m.status = 'finished'`,
+    [me],
+  );
+  const keys = rows.map((r) => r.key);
+  return keys.includes(me) ? keys : [...keys, me];
+}
+
 const wrap = (fn) => (req, res) =>
   fn(req, res).catch((err) => {
     console.error('[historique]', err);
     res.status(500).json({ error: 'Erreur en lisant la base.' });
   });
 
-const GAMES = new Set(['saladier', 'assassin', 'loupgarou', 'imposteur']);
+/** Deux familles : jeux de société (salons multijoueurs) et jeux en solo. */
+export const SOCIAL_GAMES = ['pression', 'imposteur', 'loupgarou', 'assassin', 'saladier', 'defi'];
+export const SOLO_GAMES = ['motmystere', 'pendu', 'memoire'];
+const GAMES = new Set([...SOCIAL_GAMES, ...SOLO_GAMES]);
+const familyGames = (f) => (f === 'solo' ? SOLO_GAMES : f === 'societe' ? SOCIAL_GAMES : null);
+const today = () => new Date().toISOString().slice(0, 10);
 
 export const router = express.Router();
 
@@ -55,6 +73,7 @@ router.get(
   '/matches',
   wrap(async (req, res) => {
     const game = GAMES.has(req.query.game) ? req.query.game : null;
+    const family = game ? null : familyGames(req.query.family);
     const player = req.query.player ? normalize(req.query.player) : null;
     const limit = Math.min(300, Math.max(1, Number(req.query.limit) || 100));
     const { rows } = await db.query(
@@ -66,9 +85,10 @@ router.get(
          FROM matches m
         WHERE ($1::text IS NULL OR m.game = $1)
           AND ($2::text IS NULL OR EXISTS (SELECT 1 FROM match_players p WHERE p.match_id = m.id AND p.name_key = $2))
+          AND ($4::text[] IS NULL OR m.game = ANY($4))
         ORDER BY m.finished_at DESC
         LIMIT $3`,
-      [game, player, limit],
+      [game, player, limit, family],
     );
     res.json({ database: db.enabled, matches: rows.map((r) => ({ ...r, label: matchLabel(r.number) })) });
   }),
@@ -86,6 +106,11 @@ router.get(
       [req.params.id],
     );
     if (!rows[0]) return res.status(404).json({ error: 'Partie introuvable.' });
+    // Mot du jour : tant que la journée n'est pas finie, le mot et les propositions restent secrets (la grille de couleurs suffit).
+    const det = rows[0].details;
+    if (rows[0].game === 'motmystere' && det?.daily && det.daily >= today()) {
+      rows[0].details = { ...det, word: null, guesses: null, hidden: true };
+    }
     const { rows: players } = await db.query(
       `SELECT display_name AS name, name_key AS key, team, role, rank, result, points, alive, stats
          FROM match_players WHERE match_id = $1
@@ -105,15 +130,7 @@ router.get(
     let me = null;
     if (req.query.friendsOf) {
       me = normalize(req.query.friendsOf);
-      const { rows } = await db.query(
-        `SELECT DISTINCT p2.name_key AS key
-           FROM match_players p1 JOIN match_players p2 ON p2.match_id = p1.match_id
-           JOIN matches m ON m.id = p1.match_id
-          WHERE p1.name_key = $1 AND m.status = 'finished'`,
-        [me],
-      );
-      keys = rows.map((r) => r.key);
-      if (!keys.length) keys = [me];
+      keys = await friendKeys(me);
     }
     const { rows } = await db.query(
       `SELECT p.name_key AS key,
@@ -126,15 +143,18 @@ router.get(
               count(*) FILTER (WHERE m.game = 'assassin')::int AS assassin,
               count(*) FILTER (WHERE m.game = 'loupgarou')::int AS loupgarou,
               count(*) FILTER (WHERE m.game = 'imposteur')::int AS imposteur,
+              count(*) FILTER (WHERE m.game = 'pression')::int AS pression,
+              count(*) FILTER (WHERE m.game = 'defi')::int AS defi,
               max(m.finished_at) AS "lastPlayed"
          FROM match_players p JOIN matches m ON m.id = p.match_id
         WHERE m.status = 'finished'
           AND ($1::text IS NULL OR m.game = $1)
           AND ($2::text[] IS NULL OR p.name_key = ANY($2))
+          AND ($1::text IS NOT NULL OR m.game = ANY($3))
         GROUP BY p.name_key
         ORDER BY wins DESC, points DESC, played ASC
         LIMIT 300`,
-      [game, keys],
+      [game, keys, SOCIAL_GAMES],
     );
     res.json({
       database: db.enabled,
