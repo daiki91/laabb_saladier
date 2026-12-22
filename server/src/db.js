@@ -7,7 +7,7 @@ const url = fix(process.env.DATABASE_URL);
 export const enabled = Boolean(url);
 
 const pool = enabled
-  ? new pg.Pool({ connectionString: url, max: 5, idleTimeoutMillis: 30_000 })
+  ? new pg.Pool({ connectionString: url, max: 5, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000 })
   : null;
 
 // Neon ferme les connexions inactives : on évite que cela fasse planter le serveur.
@@ -22,7 +22,7 @@ export async function migrate() {
   // Les migrations passent par la connexion directe (non poolée) quand elle est fournie.
   const direct = fix(process.env.DATABASE_URL_UNPOOLED);
   if (direct) {
-    const client = new pg.Client({ connectionString: direct });
+    const client = new pg.Client({ connectionString: direct, connectionTimeoutMillis: 10_000 });
     await client.connect();
     try {
       await client.query(sql);

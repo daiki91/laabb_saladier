@@ -43,6 +43,11 @@ app.get('/api/health', async (_req, res) => {
   res.json({ ok: true, database, storage: storage.enabled ? storage.bucket : false, auth: auth.enabled, rooms: rooms.size, assassinRooms: assassinRooms.size, werewolfRooms: werewolfRooms.size, imposterRooms: imposterRooms.size });
 });
 
+// Toutes les routes suivantes attendent que la base et les salons soient chargés (sauf /api/health, pour le diagnostic).
+app.use('/api', (_req, res, next) => {
+  whenReady().then(() => next(), () => res.status(503).json({ error: 'Serveur indisponible : la base de données ne répond pas.' }));
+});
+
 // Configuration publique pour le navigateur (adresse de Neon Auth)
 app.get('/api/config', (_req, res) => {
   res.json({ authUrl: auth.publicUrl, iceServers: voice.iceServers() });
@@ -121,13 +126,30 @@ const server = http.createServer(app);
 const origins = process.env.CLIENT_ORIGIN?.split(',').map((s) => s.trim()).filter(Boolean);
 const io = new Server(server, { cors: { origin: origins?.length ? origins : true } });
 
-await db.migrate();
-await loadPairHistory();
-await storage.check();
-dictionary.warmUp(); // ~1 s : dictionnaire français du Mot sous Pression
 console.log(auth.enabled ? `[auth] Neon Auth actif : ${auth.publicUrl}` : '[auth] Neon Auth non configuré : création de salon sans compte.');
+
+// Le port s'ouvre tout de suite ; base et salons se chargent ensuite. Les requêtes attendent la fin du chargement
+// (sinon une base lente ou injoignable bloque tout le démarrage, et Vercel coupe sans message clair).
+async function init() {
+  await db.migrate();
+  await loadPairHistory();
+  await storage.check();
+  dictionary.warmUp(); // ~1 s : dictionnaire français du Mot sous Pression
+  await restorePersisted().catch((err) => console.error('[reprise] échec :', err.message));
+  console.log('[serveur] prêt.');
+}
+let loading = null;
+function whenReady() {
+  loading ??= init().catch((err) => {
+    loading = null; // nouvel essai à la prochaine requête
+    console.error('[démarrage] échec :', err.message);
+    throw err;
+  });
+  return loading;
+}
+io.use((_socket, next) => whenReady().then(() => next(), () => next(new Error('Serveur indisponible.'))));
 setupSockets(io);
-await restorePersisted().catch((err) => console.error('[reprise] échec :', err.message));
+whenReady().catch(() => {});
 
 server.listen(PORT, () => {
   console.log(`[serveur] COMLAAB sur http://localhost:${PORT}`);
