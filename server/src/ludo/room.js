@@ -541,8 +541,9 @@ export class LudoRoom {
     if (this.phase !== 'playing' || this.paused) fail('Pas maintenant.');
     if (!e.free?.includes(type)) fail('Action inconnue.');
     if (seat < 0 || !this.lineup.some((l) => l.key === key)) fail('Tu regardes cette partie.');
+    const before = e.current(this.state);
     e.act(this.state, this.#actorOf(seat), type, payload);
-    this.#afterMove(e.current(this.state));
+    this.#afterMove(before, e.turnKey?.(this.state));
   }
 
   #move(seat, type, payload) {
@@ -650,8 +651,9 @@ export class LudoRoom {
       const mv = e.bot(this.state, this.#actorOf(seat), bot.level ?? 'moyen');
       if (!mv) return;
       if (e.free?.includes(mv.type)) {
+        const before = e.current(this.state);
         e.act(this.state, this.#actorOf(seat), mv.type, mv.payload);
-        this.#afterMove(e.current(this.state));
+        this.#afterMove(before, e.turnKey?.(this.state));
       } else this.#move(seat, mv.type, mv.payload);
     });
   }

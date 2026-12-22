@@ -35,7 +35,7 @@ export const backgammon = {
     return st;
   },
 
-  current: (st) => (st.result ? null : st.turn),
+  current: (st) => (st.result ? null : st.cubeOffer ? 1 - st.cubeOffer.by : st.turn),
   turnKey: (st) => st.turnNo,
 
   act(st, side, type, p = {}) {
@@ -114,6 +114,10 @@ export const backgammon = {
 
   botFree(st, side) {
     return Boolean(st.cubeOffer && st.cubeOffer.by !== side);
+  },
+
+  botWants(st, side) {
+    return !st.cubeOffer || st.cubeOffer.by !== side;
   },
 
   bot(st, side, level = 'moyen') {
