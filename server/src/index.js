@@ -151,9 +151,11 @@ io.use((_socket, next) => whenReady().then(() => next(), () => next(new Error('S
 setupSockets(io);
 whenReady().catch(() => {});
 
-server.listen(PORT, () => {
-  console.log(`[serveur] COMLAAB sur http://localhost:${PORT}`);
-});
+// Sur Vercel, c'est la plateforme qui ouvre le serveur exporté : appeler listen() ici bloquerait chaque requête 60 s.
+if (!process.env.VERCEL) {
+  server.listen(PORT, () => {
+    console.log(`[serveur] COMLAAB sur http://localhost:${PORT}`);
+  });
+}
 
-// Vercel utilise le serveur HTTP exporté (Express + Socket.IO).
 export default server;
