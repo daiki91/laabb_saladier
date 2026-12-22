@@ -132,3 +132,6 @@ await restorePersisted().catch((err) => console.error('[reprise] échec :', err.
 server.listen(PORT, () => {
   console.log(`[serveur] COMLAAB sur http://localhost:${PORT}`);
 });
+
+// Vercel utilise le serveur HTTP exporté (Express + Socket.IO).
+export default server;

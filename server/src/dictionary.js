@@ -28,7 +28,8 @@ function load(lang = 'fr') {
   const l = SOURCES[lang] ? lang : 'fr';
   if (loaded[l]) return loaded[l];
   const require = createRequire(import.meta.url);
-  const raw = require(SOURCES[l]);
+  // Noms écrits en toutes lettres : Vercel n'embarque que les paquets qu'il peut repérer dans le code.
+  const raw = l === 'en' ? require('an-array-of-english-words') : require('an-array-of-french-words');
   const set = new Set();
   for (const w of raw) {
     const n = normalizeWord(w);
