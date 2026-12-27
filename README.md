@@ -53,6 +53,9 @@ n'est perdu ni compté deux fois. Se connecter à un compte existant propose de 
 **Nouveaux jeux** : Othello et Gomoku (`server/src/ludo/othello.js`, `gomoku.js`), IA à trois niveaux. Scrabble : mots contestables en
 option, aperçu des points calculé par le serveur. Dames : clic, toucher, glisser-déposer et clavier passent par la même fonction.
 
+**Couleurs** : tout part du logo, bleu nuit `#001035` (`--navy`) et azur `#0077fd` (`--azur`, décor). Les boutons utilisent `#006ce8`
+(`--blue`), un peu plus foncé pour que le texte blanc reste lisible. Vert, rouge et ambre servent seulement à dire réussi, danger, attention.
+
 **Salon commun à tous les jeux** (`server/src/salon.js`, `client/src/components/SalonBar.tsx`) : invitation par code, lien, QR code ou
 WhatsApp ; salon public ou privé ; verrou ; arrivées à accepter ; exclusion durable (l'hôte peut lever l'interdiction) ; une seule
 place par joueur ; quitter, fermer ; hôte transféré à la main, ou tout seul après une minute d'absence ; vote (dès 3 votants) pour

@@ -12,7 +12,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 
 export async function send({ to, subject, text, action, url }) {
   if (!enabled) return false;
-  const html = `<div style="font-family:sans-serif;max-width:480px"><h2>${esc(subject)}</h2><p>${esc(text)}</p><p><a href="${esc(url)}" style="background:#1f6bff;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none">${esc(action)}</a></p><p style="color:#667">Tu n’as rien demandé ? Ignore ce message.</p></div>`;
+  const html = `<div style="font-family:sans-serif;max-width:480px"><h2>${esc(subject)}</h2><p>${esc(text)}</p><p><a href="${esc(url)}" style="background:#006ce8;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none">${esc(action)}</a></p><p style="color:#667">Tu n’as rien demandé ? Ignore ce message.</p></div>`;
   try {
     const res = await fetch(ENDPOINT, {
       method: 'POST',

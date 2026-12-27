@@ -102,7 +102,7 @@ export default function ChatBox({
           <button type="button" className="icon-btn" aria-label="Émojis" aria-expanded={emojis} onClick={() => setEmojis(!emojis)}>
             🙂
           </button>
-          <button className="btn danger">Envoyer</button>
+          <button className="btn primary">Envoyer</button>
         </form>
       ) : (
         <p className="a-muted small">{closedHint ?? 'Tu ne peux pas écrire ici pour l’instant.'}</p>

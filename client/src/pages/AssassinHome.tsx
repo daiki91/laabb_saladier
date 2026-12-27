@@ -97,7 +97,7 @@ export default function AssassinHome() {
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} required />
           </label>
           {error?.where === 'join' && <p className="error">{error.msg}</p>}
-          <button className="btn danger big" disabled={busy}>
+          <button className="btn primary big" disabled={busy}>
             Entrer dans le salon
           </button>
           <div className="rules-mini">

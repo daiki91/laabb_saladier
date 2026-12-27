@@ -43,10 +43,10 @@ const mask = (x: number, fill: string, bad = false) => (
 
 const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
   scrabble: {
-    bg: '#1f7a55',
+    bg: '#00327a',
     art: () => (
       <>
-        {range(6).flatMap((r) => range(9).map((c) => <rect key={`${r}${c}`} x={c * 19 - 6} y={r * 19 - 8} width={17} height={17} rx={2} fill={(r + c) % 5 === 0 ? '#e9695c' : (r * 2 + c) % 7 === 0 ? '#58a6dd' : '#2b8e66'} />))}
+        {range(6).flatMap((r) => range(9).map((c) => <rect key={`${r}${c}`} x={c * 19 - 6} y={r * 19 - 8} width={17} height={17} rx={2} fill={(r + c) % 5 === 0 ? '#e9695c' : (r * 2 + c) % 7 === 0 ? '#58a6dd' : '#0a4aa0'} />))}
         {tile(28, 36, 'J', 8)}
         {tile(56, 36, 'O', 1)}
         {tile(84, 36, 'U', 1)}
@@ -57,20 +57,20 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
     ),
   },
   puissance4: {
-    bg: '#f3b51f',
+    bg: '#cfe6ff',
     art: () => (
       <>
-        <rect x="14" y="16" width="132" height="100" rx="12" fill="#1f4fd8" />
-        {range(3).flatMap((r) => range(5).map((c) => disc(32 + c * 24, 34 + r * 25, 9.5, ([['', '', '', 'r', ''], ['', '', 'r', 'j', ''], ['j', 'r', 'j', 'r', 'j']][r][c] === 'r' && '#ef4a50') || ([['', '', '', 'r', ''], ['', '', 'r', 'j', ''], ['j', 'r', 'j', 'r', 'j']][r][c] === 'j' && '#ffd54a') || '#f3b51f', '#0000')))}
+        <rect x="14" y="16" width="132" height="100" rx="12" fill="#006ce8" />
+        {range(3).flatMap((r) => range(5).map((c) => disc(32 + c * 24, 34 + r * 25, 9.5, ([['', '', '', 'r', ''], ['', '', 'r', 'j', ''], ['j', 'r', 'j', 'r', 'j']][r][c] === 'r' && '#ef4a50') || ([['', '', '', 'r', ''], ['', '', 'r', 'j', ''], ['j', 'r', 'j', 'r', 'j']][r][c] === 'j' && '#ffd54a') || '#cfe6ff', '#0000')))}
         <circle cx="128" cy="10" r="9.5" fill="#ef4a50" />
       </>
     ),
   },
   othello: {
-    bg: '#0f8a5f',
+    bg: '#006ce8',
     art: () => (
       <>
-        <path d="M0 20h160M0 50h160M0 80h160M20 0v100M50 0v100M80 0v100M110 0v100M140 0v100" stroke="#0b6b49" strokeWidth="2" />
+        <path d="M0 20h160M0 50h160M0 80h160M20 0v100M50 0v100M80 0v100M110 0v100M140 0v100" stroke="#0057c2" strokeWidth="2" />
         {disc(35, 35, 11.5, '#16181d')}
         {disc(65, 35, 11.5, '#f7f7f2')}
         {disc(95, 35, 11.5, '#f7f7f2')}
@@ -82,7 +82,7 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
     ),
   },
   morpion: {
-    bg: '#0f766e',
+    bg: '#001035',
     art: () => (
       <>
         <path d="M62 8v84M98 8v84M30 34h100M30 66h100" stroke="#ffffff55" strokeWidth="4" strokeLinecap="round" />
@@ -93,10 +93,10 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
     ),
   },
   gomoku: {
-    bg: '#d9a441',
+    bg: '#cfe3fa',
     art: () => (
       <>
-        <path d="M0 14h160M0 38h160M0 62h160M0 86h160M16 0v100M40 0v100M64 0v100M88 0v100M112 0v100M136 0v100" stroke="#8a5d14" strokeWidth="1.4" />
+        <path d="M0 14h160M0 38h160M0 62h160M0 86h160M16 0v100M40 0v100M64 0v100M88 0v100M112 0v100M136 0v100" stroke="#5b86b8" strokeWidth="1.4" />
         {[[40, 86], [64, 62], [88, 38], [112, 14]].map(([x, y]) => disc(x, y, 10.5, '#16181d'))}
         {[[40, 62], [64, 38], [112, 62], [88, 62]].map(([x, y]) => disc(x, y, 10.5, '#faf7ef'))}
         <circle cx="136" cy="-10" r="14" fill="none" stroke="#d6312b" strokeWidth="3" />
@@ -104,36 +104,36 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
     ),
   },
   dames: {
-    bg: '#8c4a2f',
+    bg: '#5b93d6',
     art: () => (
       <>
-        {range(5).flatMap((r) => range(8).map((c) => ((r + c) % 2 ? null : <rect key={`${r}${c}`} x={c * 22 - 8} y={r * 22 - 4} width={22} height={22} fill="#f0d3a4" />)))}
-        {disc(47, 73, 9.5, '#fff6e4')}
-        {disc(69, 51, 9.5, '#231511')}
-        {disc(113, 7, 9.5, '#231511')}
-        {disc(25, 95, 9.5, '#fff6e4')}
-        <path d="M52 66 Q66 20 90 29" fill="none" stroke="#1f6bff" strokeWidth="3" strokeDasharray="5 4" strokeLinecap="round" />
-        <circle cx="91" cy="29" r="5" fill="#1f6bff" />
+        {range(5).flatMap((r) => range(8).map((c) => ((r + c) % 2 ? null : <rect key={`${r}${c}`} x={c * 22 - 8} y={r * 22 - 4} width={22} height={22} fill="#eaf3ff" />)))}
+        {disc(47, 73, 9.5, '#ffffff')}
+        {disc(69, 51, 9.5, '#001035')}
+        {disc(113, 7, 9.5, '#001035')}
+        {disc(25, 95, 9.5, '#ffffff')}
+        <path d="M52 66 Q66 20 90 29" fill="none" stroke="#001035" strokeWidth="3" strokeDasharray="5 4" strokeLinecap="round" />
+        <circle cx="91" cy="29" r="5" fill="#001035" />
       </>
     ),
   },
   echecs: {
-    bg: '#38507a',
+    bg: '#00327a',
     art: () => (
       <>
-        {range(5).flatMap((r) => range(8).map((c) => ((r + c) % 2 ? null : <rect key={`${r}${c}`} x={c * 24 - 10} y={r * 24 - 6} width={24} height={24} fill="#4a6696" />)))}
-        <path d="M58 92h44l-5-10H63zM66 80c-2-14 0-20 5-28h-6v-7h30v7h-6c5 8 7 14 5 28zM69 43c-6-7-9-15-3-20 5-4 11 0 14 5 3-5 9-9 14-5 6 5 3 13-3 20z" fill="#f7f1e3" />
-        <path d="M80 6v12M75 11h10" stroke="#f7f1e3" strokeWidth="4" strokeLinecap="round" />
-        <path d="M118 96h26l-4-8h-18zM124 86c0-10 2-14 4-18h-4v-5h14v5h-4c2 4 4 8 4 18z" fill="#14203a" />
-        <circle cx="131" cy="56" r="8" fill="#14203a" />
+        {range(5).flatMap((r) => range(8).map((c) => ((r + c) % 2 ? null : <rect key={`${r}${c}`} x={c * 24 - 10} y={r * 24 - 6} width={24} height={24} fill="#0a4aa0" />)))}
+        <path d="M58 92h44l-5-10H63zM66 80c-2-14 0-20 5-28h-6v-7h30v7h-6c5 8 7 14 5 28zM69 43c-6-7-9-15-3-20 5-4 11 0 14 5 3-5 9-9 14-5 6 5 3 13-3 20z" fill="#ffffff" />
+        <path d="M80 6v12M75 11h10" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" />
+        <path d="M118 96h26l-4-8h-18zM124 86c0-10 2-14 4-18h-4v-5h14v5h-4c2 4 4 8 4 18z" fill="#8cc6ff" />
+        <circle cx="131" cy="56" r="8" fill="#8cc6ff" />
       </>
     ),
   },
   bataille: {
-    bg: '#0f5d8c',
+    bg: '#0057c2',
     art: () => (
       <>
-        <path d="M0 20h160M0 44h160M0 68h160M0 92h160M20 0v100M44 0v100M68 0v100M92 0v100M116 0v100M140 0v100" stroke="#3b86b3" strokeWidth="1.2" />
+        <path d="M0 20h160M0 44h160M0 68h160M0 92h160M20 0v100M44 0v100M68 0v100M92 0v100M116 0v100M140 0v100" stroke="#3d8be0" strokeWidth="1.2" />
         <rect x="24" y="48" width="88" height="17" rx="8.5" fill="#c9d6df" />
         <rect x="52" y="51" width="26" height="11" rx="3" fill="#7d93a3" />
         <circle cx="104" cy="56" r="7.5" fill="#ef4a50" />
@@ -143,34 +143,34 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
     ),
   },
   backgammon: {
-    bg: '#5d2f3c',
+    bg: '#001035',
     art: () => (
       <>
-        {range(7).map((k) => <path key={k} d={`M${k * 24 - 4} 0h22l-11 52z`} fill={k % 2 ? '#e8b66b' : '#8f4a56'} />)}
-        {range(7).map((k) => <path key={`b${k}`} d={`M${k * 24 - 4} 100h22l-11-34z`} fill={k % 2 ? '#8f4a56' : '#e8b66b'} />)}
-        {[10, 28, 46].map((y) => disc(31, y, 8.5, '#fff6e4'))}
-        {[10, 28].map((y) => disc(103, y, 8.5, '#1b1216'))}
+        {range(7).map((k) => <path key={k} d={`M${k * 24 - 4} 0h22l-11 52z`} fill={k % 2 ? '#8cc6ff' : '#0077fd'} />)}
+        {range(7).map((k) => <path key={`b${k}`} d={`M${k * 24 - 4} 100h22l-11-34z`} fill={k % 2 ? '#0077fd' : '#8cc6ff'} />)}
+        {[10, 28, 46].map((y) => disc(31, y, 8.5, '#ffffff'))}
+        {[10, 28].map((y) => disc(103, y, 8.5, '#ffd54a'))}
         <rect x="62" y="52" width="25" height="25" rx="5" fill="#fff" transform="rotate(-10 74 64)" />
-        {[[68, 59], [80, 70], [74, 64.5]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="2.6" fill="#5d2f3c" />)}
+        {[[68, 59], [80, 70], [74, 64.5]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="2.6" fill="#001035" />)}
       </>
     ),
   },
   chevaux: {
-    bg: '#f2ede1',
+    bg: '#e6f1ff',
     art: () => (
       <>
         <rect x="-10" y="-20" width="66" height="60" fill="#e5484d" />
         <rect x="104" y="-20" width="66" height="60" fill="#17a673" />
-        <rect x="-10" y="74" width="66" height="60" fill="#1f6bff" />
+        <rect x="-10" y="74" width="66" height="60" fill="#006ce8" />
         <rect x="104" y="74" width="66" height="60" fill="#f6c23b" />
-        {range(9).map((k) => <circle key={k} cx={4 + k * 19} cy="57" r="7" fill="#fff" stroke="#c9c1ad" strokeWidth="1.5" />)}
+        {range(9).map((k) => <circle key={k} cx={4 + k * 19} cy="57" r="7" fill="#fff" stroke="#a9c4e4" strokeWidth="1.5" />)}
         <path d="M66 74h28l-3-9H69zM70 63c-2-12 1-26 14-31l8 6 5 9-6 3-8-3c2 6 6 9 5 16z" fill="#e5484d" />
         <circle cx="86" cy="41" r="1.8" fill="#fff" />
       </>
     ),
   },
   dominos: {
-    bg: '#2f7d6d',
+    bg: '#0077fd',
     art: () => (
       <>
         {([[14, 42, 0, 6, 4], [70, 42, 0, 4, 4], [112, 14, 90, 4, 1]] as const).map(([x, y, rot, a, b], k) => (
@@ -184,10 +184,10 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
       </>
     ),
   },
-  couleurs: { bg: '#16181d', art: () => <>{card(28, 28, '#e5484d', '7', -18)}{card(54, 20, '#f6c23b', '+2', -6)}{card(80, 20, '#17a673', '7', 6)}{card(106, 28, '#1f6bff', '⇄', 18)}</> },
-  rami: { bg: '#a3273f', art: () => <>{card(30, 30, '#fff', '9♠', -16, '#16181d')}{card(56, 22, '#fff', '10♠', -5, '#16181d')}{card(82, 22, '#fff', 'V♠', 6, '#16181d')}{card(108, 30, '#fff', 'D♥', 17, '#d6312b')}</> },
+  couleurs: { bg: '#001035', art: () => <>{card(28, 28, '#e5484d', '7', -18)}{card(54, 20, '#f6c23b', '+2', -6)}{card(80, 20, '#17a673', '7', 6)}{card(106, 28, '#1f6bff', '⇄', 18)}</> },
+  rami: { bg: '#0057c2', art: () => <>{card(30, 30, '#fff', '9♠', -16, '#16181d')}{card(56, 22, '#fff', '10♠', -5, '#16181d')}{card(82, 22, '#fff', 'V♠', 6, '#16181d')}{card(108, 30, '#fff', 'D♥', 17, '#d6312b')}</> },
   rummikub: {
-    bg: '#2a6f97',
+    bg: '#006ce8',
     art: () => (
       <>
         {[['5', '#d6312b', 18], ['6', '#d6312b', 48], ['7', '#d6312b', 78], ['8', '#d6312b', 108]].map(([l, c, x]) => (
@@ -200,66 +200,66 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
             <circle cx={(x as number) + 13.5} cy="52" r="2.5" fill={c as string} />
           </g>
         ))}
-        <path d="M0 74h160v26H0z" fill="#1c4f6d" />
-        <path d="M0 74h160v4H0z" fill="#3b89b5" />
+        <path d="M0 74h160v26H0z" fill="#00327a" />
+        <path d="M0 74h160v4H0z" fill="#4da3ff" />
       </>
     ),
   },
   dessin: {
-    bg: '#fff4d6',
+    bg: '#e6f1ff',
     art: () => (
       <>
-        <path d="M18 80c14-36 30-50 42-32s-16 32-6 34 24-46 44-44" fill="none" stroke="#1f6bff" strokeWidth="6" strokeLinecap="round" />
+        <path d="M18 80c14-36 30-50 42-32s-16 32-6 34 24-46 44-44" fill="none" stroke="#0077fd" strokeWidth="6" strokeLinecap="round" />
         <circle cx="34" cy="24" r="10" fill="none" stroke="#f3a712" strokeWidth="5" />
         <g transform="rotate(38 110 40)">
           <rect x="100" y="-6" width="18" height="52" fill="#e5484d" />
           <rect x="106" y="-6" width="6" height="52" fill="#f2777a" />
           <path d="M100 46h18l-9 17z" fill="#f6dcb4" />
-          <path d="M106 57h6l-3 6z" fill="#1f6bff" />
+          <path d="M106 57h6l-3 6z" fill="#0077fd" />
         </g>
       </>
     ),
   },
   quiz: {
-    bg: '#6b4ce6',
+    bg: '#00327a',
     art: () => (
       <>
-        {[['#ffd54a', 14, 22], ['#ff8fa3', 84, 22], ['#7ee0b8', 14, 56], ['#8ec5ff', 84, 56]].map(([c, x, y]) => <rect key={`${x}${y}`} x={x as number} y={y as number} width="62" height="26" rx="8" fill={c as string} />)}
-        <circle cx="80" cy="52" r="21" fill="#2c1b7a" />
+        {[['#ffd54a', 14, 22], ['#ffffff', 84, 22], ['#4da3ff', 14, 56], ['#8ec5ff', 84, 56]].map(([c, x, y]) => <rect key={`${x}${y}`} x={x as number} y={y as number} width="62" height="26" rx="8" fill={c as string} />)}
+        <circle cx="80" cy="52" r="21" fill="#001035" />
         <text x="80" y="63" textAnchor="middle" fontSize="31" fontWeight="800" fill="#fff" fontFamily="Poppins, sans-serif">?</text>
       </>
     ),
   },
-  imposteur: { bg: '#c7dcf5', art: () => <>{mask(4, '#2a4b80')}{mask(44, '#2a4b80')}{mask(84, '#d6312b', true)}{mask(124, '#2a4b80')}</> },
+  imposteur: { bg: '#cfe6ff', art: () => <>{mask(4, '#00327a')}{mask(44, '#00327a')}{mask(84, '#d6312b', true)}{mask(124, '#00327a')}</> },
   loupgarou: {
-    bg: '#1b2150',
+    bg: '#001035',
     art: () => (
       <>
-        <circle cx="112" cy="36" r="25" fill="#f5e7a8" />
-        <path d="M0 84l22-18 18 12 26-22 30 24 24-14 40 22v14H0z" fill="#0d1130" />
-        <path d="M44 96c0-24 8-34 12-42l2-16 9 10h10l9-10 2 16c4 8 12 18 12 42z" fill="#343c78" />
-        <path d="M59 62l8 4-8 3zM85 62l-8 4 8 3z" fill="#f5e7a8" />
-        <path d="M67 76l5 5 5-5z" fill="#0d1130" />
+        <circle cx="112" cy="36" r="25" fill="#e6f1ff" />
+        <path d="M0 84l22-18 18 12 26-22 30 24 24-14 40 22v14H0z" fill="#00081c" />
+        <path d="M44 96c0-24 8-34 12-42l2-16 9 10h10l9-10 2 16c4 8 12 18 12 42z" fill="#0a4aa0" />
+        <path d="M59 62l8 4-8 3zM85 62l-8 4 8 3z" fill="#e6f1ff" />
+        <path d="M67 76l5 5 5-5z" fill="#00081c" />
       </>
     ),
   },
   assassin: {
-    bg: '#e8dfd0',
+    bg: '#e6f1ff',
     art: () => (
       <>
-        <circle cx="80" cy="50" r="38" fill="none" stroke="#c8b99c" strokeWidth="2" strokeDasharray="4 6" />
-        {range(7).map((k) => <circle key={k} cx={80 + 38 * Math.cos((k * 2 * Math.PI) / 7 - 1.57)} cy={50 + 38 * Math.sin((k * 2 * Math.PI) / 7 - 1.57)} r="8" fill={k === 3 ? '#b3202b' : '#3d4b46'} />)}
+        <circle cx="80" cy="50" r="38" fill="none" stroke="#8cb4e0" strokeWidth="2" strokeDasharray="4 6" />
+        {range(7).map((k) => <circle key={k} cx={80 + 38 * Math.cos((k * 2 * Math.PI) / 7 - 1.57)} cy={50 + 38 * Math.sin((k * 2 * Math.PI) / 7 - 1.57)} r="8" fill={k === 3 ? '#b3202b' : '#00327a'} />)}
         <g transform="rotate(40 80 50)">
-          <path d="M77 24h6l1 30h-8z" fill="#8f9aa5" />
-          <path d="M80 18l4 6h-8z" fill="#8f9aa5" />
-          <rect x="70" y="53" width="20" height="5" rx="2" fill="#3d2a1c" />
-          <rect x="77" y="57" width="6" height="16" rx="2.5" fill="#5b3a1e" />
+          <path d="M77 24h6l1 30h-8z" fill="#5b86b8" />
+          <path d="M80 18l4 6h-8z" fill="#5b86b8" />
+          <rect x="70" y="53" width="20" height="5" rx="2" fill="#001035" />
+          <rect x="77" y="57" width="6" height="16" rx="2.5" fill="#001035" />
         </g>
       </>
     ),
   },
   pression: {
-    bg: '#e4572e',
+    bg: '#0077fd',
     art: () => (
       <>
         {tile(16, 38, 'C', '', -6)}
@@ -267,34 +267,34 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
         {tile(80, 38, 'A', '', -3)}
         <rect x="112" y="36" width="28" height="28" rx="4" fill="none" stroke="#fff" strokeWidth="2.5" strokeDasharray="5 4" />
         <text x="126" y="57" textAnchor="middle" fontSize="19" fontWeight="800" fill="#fff" fontFamily="Poppins, sans-serif">?</text>
-        <path d="M16 80h124" stroke="#a93612" strokeWidth="7" strokeLinecap="round" />
+        <path d="M16 80h124" stroke="#0057c2" strokeWidth="7" strokeLinecap="round" />
         <path d="M16 80h72" stroke="#ffd54a" strokeWidth="7" strokeLinecap="round" />
       </>
     ),
   },
   saladier: {
-    bg: '#a9d66e',
+    bg: '#cfe6ff',
     art: () => (
       <>
-        {[['#fff', 44, 20, -14], ['#ffe08a', 66, 8, 8], ['#fff', 90, 18, 16], ['#ffd0c2', 72, 28, -4]].map(([c, x, y, r]) => (
+        {[['#fff', 44, 20, -14], ['#ffe08a', 66, 8, 8], ['#fff', 90, 18, 16], ['#8cc6ff', 72, 28, -4]].map(([c, x, y, r]) => (
           <g key={x as number} transform={`rotate(${r} ${(x as number) + 14} ${(y as number) + 10})`}>
             <rect x={x as number} y={y as number} width="30" height="20" rx="2" fill={c as string} />
-            <path d={`M${(x as number) + 5} ${(y as number) + 8}h20M${(x as number) + 5} ${(y as number) + 13}h12`} stroke="#5b6b45" strokeWidth="2" strokeLinecap="round" />
+            <path d={`M${(x as number) + 5} ${(y as number) + 8}h20M${(x as number) + 5} ${(y as number) + 13}h12`} stroke="#5b86b8" strokeWidth="2" strokeLinecap="round" />
           </g>
         ))}
-        <path d="M24 46h112c0 28-20 46-56 46S24 74 24 46z" fill="#f7f3e8" />
-        <path d="M24 46h112c0 4-.4 8-1.4 11H25.400C24.4 54 24 50 24 46z" fill="#e4572e" />
+        <path d="M24 46h112c0 28-20 46-56 46S24 74 24 46z" fill="#ffffff" />
+        <path d="M24 46h112c0 4-.4 8-1.4 11H25.400C24.4 54 24 50 24 46z" fill="#006ce8" />
       </>
     ),
   },
   motmystere: {
-    bg: '#23324f',
+    bg: '#001a4d',
     art: () => (
       <>
         {['MANGO', 'MIXTE', 'M....'].flatMap((w, r) =>
           [...w].map((l, c) => (
             <g key={`${r}${c}`}>
-              <rect x={14 + c * 27} y={9 + r * 28} width="24" height="24" rx="4" fill={l === '.' ? '#35486f' : c === 0 ? '#17a673' : (r === 0 && c === 3) || (r === 1 && c === 4) ? '#eab308' : '#5b6b8c'} />
+              <rect x={14 + c * 27} y={9 + r * 28} width="24" height="24" rx="4" fill={l === '.' ? '#0a3a80' : c === 0 ? '#17a673' : (r === 0 && c === 3) || (r === 1 && c === 4) ? '#eab308' : '#4a6fa5'} />
               <text x={26 + c * 27} y={27 + r * 28} textAnchor="middle" fontSize="15" fontWeight="800" fill="#fff" fontFamily="Poppins, sans-serif">
                 {l === '.' ? '' : l}
               </text>
@@ -305,13 +305,13 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
     ),
   },
   pendu: {
-    bg: '#f4c7c3',
+    bg: '#cfe6ff',
     art: () => (
       <>
         {[...'BA_BAB'].map((l, k) => (
           <g key={k}>
-            <path d={`M${14 + k * 23} 66h17`} stroke="#7a1f2b" strokeWidth="4" strokeLinecap="round" />
-            <text x={22.5 + k * 23} y="58" textAnchor="middle" fontSize="23" fontWeight="800" fill="#7a1f2b" fontFamily="Poppins, sans-serif">
+            <path d={`M${14 + k * 23} 66h17`} stroke="#001035" strokeWidth="4" strokeLinecap="round" />
+            <text x={22.5 + k * 23} y="58" textAnchor="middle" fontSize="23" fontWeight="800" fill="#001035" fontFamily="Poppins, sans-serif">
               {l === '_' ? '' : l}
             </text>
           </g>
@@ -321,7 +321,7 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
     ),
   },
   memoire: {
-    bg: '#0e7490',
+    bg: '#00327a',
     art: () => (
       <>
         {range(8).map((k) => {
@@ -330,8 +330,8 @@ const ART: Partial<Record<GameKey, { bg: string; art: () => ReactElement }>> = {
           const up = k === 1 || k === 6;
           return (
             <g key={k}>
-              <rect x={x} y={y} width="29" height="38" rx="5" fill={up ? '#fff' : '#15a0c4'} />
-              {up ? <path d={`M${x + 14.5} ${y + 9}l3 7 7.5.5-6 5 2 7.5-6.5-4-6.5 4 2-7.5-6-5 7.5-.5z`} fill="#f3a712" /> : <circle cx={x + 14.5} cy={y + 19} r="7" fill="none" stroke="#0e7490" strokeWidth="3" />}
+              <rect x={x} y={y} width="29" height="38" rx="5" fill={up ? '#fff' : '#0077fd'} />
+              {up ? <path d={`M${x + 14.5} ${y + 9}l3 7 7.5.5-6 5 2 7.5-6.5-4-6.5 4 2-7.5-6-5 7.5-.5z`} fill="#f3a712" /> : <circle cx={x + 14.5} cy={y + 19} r="7" fill="none" stroke="#cfe6ff" strokeWidth="3" />}
             </g>
           );
         })}

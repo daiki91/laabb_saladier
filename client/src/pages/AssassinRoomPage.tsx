@@ -267,7 +267,7 @@ function RoleCard({ s, act }: { s: AssassinState; act: Act }) {
             </div>
           )}
           {big ? (
-            <button className="btn danger big" onClick={() => act('role:seen')}>
+            <button className="btn primary big" onClick={() => act('role:seen')}>
               J’ai mémorisé mon rôle
             </button>
           ) : (
@@ -408,7 +408,7 @@ function OnlineHostLobby({ s, act }: { s: AssassinState; act: Act }) {
         <p>
           {players.length} joueur{players.length > 1 ? 's' : ''} (toi compris) · minimum {min} pour {s.settings.assassins} assassin{s.settings.assassins > 1 ? 's' : ''}
         </p>
-        <button className="btn danger huge" disabled={players.length < min} onClick={() => act('game:start')}>
+        <button className="btn primary huge" disabled={players.length < min} onClick={() => act('game:start')}>
           🎭 Lancer la partie et distribuer les rôles
         </button>
         <div className="a-players">
@@ -450,7 +450,7 @@ function OnlineHostBar({ s, act }: { s: AssassinState; act: Act }) {
           </button>
         )}
         {s.phase === 'finished' && (
-          <button className="btn danger big" onClick={() => act('game:restart')}>
+          <button className="btn primary big" onClick={() => act('game:restart')}>
             🔁 Rejouer avec ce salon
           </button>
         )}
@@ -643,7 +643,7 @@ function AdminSettings({ s, act }: { s: AssassinState; act: Act }) {
         <input type="checkbox" checked={f.revealOnVote} onChange={(e) => setF({ ...f, revealOnVote: e.target.checked })} /> Révéler le rôle des éliminés par le vote
       </label>
       {dirty && (
-        <button className="btn danger" onClick={() => act('settings:update', lobby ? f : { ...f, assassins: undefined })}>
+        <button className="btn primary" onClick={() => act('settings:update', lobby ? f : { ...f, assassins: undefined })}>
           Enregistrer
         </button>
       )}
@@ -688,7 +688,7 @@ function AdminView({ s, act, offset }: { s: AssassinState; act: Act; offset: num
                 {players.filter((p) => p.ready).length > 1 ? 's' : ''} · minimum {min} pour {s.settings.assassins} assassin
                 {s.settings.assassins > 1 ? 's' : ''}
               </p>
-              <button className="btn danger huge" disabled={players.length < min} onClick={() => act('game:start')}>
+              <button className="btn primary huge" disabled={players.length < min} onClick={() => act('game:start')}>
                 🎭 Lancer la partie et distribuer les rôles
               </button>
               {players.some((p) => !p.ready) && players.length >= min && <p className="a-muted small">Certains joueurs ne sont pas encore prêts.</p>}
@@ -699,7 +699,7 @@ function AdminView({ s, act, offset }: { s: AssassinState; act: Act; offset: num
               <p>
                 {players.filter((p) => p.seenRole).length}/{players.length} joueurs ont vu leur rôle. Tu ne connais pas les rôles : c’est voulu.
               </p>
-              <button className="btn danger huge" onClick={() => act('round:start')}>
+              <button className="btn primary huge" onClick={() => act('round:start')}>
                 🌙 Lancer la manche 1
               </button>
             </>
@@ -729,14 +729,14 @@ function AdminView({ s, act, offset }: { s: AssassinState; act: Act; offset: num
                     ⏹ Terminer la manche → recensement
                   </button>
                 )}
-                <button className="btn danger big" onClick={() => act('discussion:start')}>
+                <button className="btn primary big" onClick={() => act('discussion:start')}>
                   ✓ Valider ({s.deathsThisRound.length} mort{s.deathsThisRound.length > 1 ? 's' : ''}) et ouvrir la discussion
                 </button>
               </div>
             </>
           )}
           {s.phase === 'discussion' && (
-            <button className="btn danger huge" onClick={() => act('vote:start')}>
+            <button className="btn primary huge" onClick={() => act('vote:start')}>
               🗳️ Passer au vote
             </button>
           )}
@@ -759,18 +759,18 @@ function AdminView({ s, act, offset }: { s: AssassinState; act: Act; offset: num
                   })}
                 </tbody>
               </table>
-              <button className="btn danger big" onClick={() => act('vote:close')}>
+              <button className="btn primary big" onClick={() => act('vote:close')}>
                 Clore le vote maintenant
               </button>
             </>
           )}
           {s.phase === 'verdict' && (
-            <button className="btn danger huge" onClick={() => act('round:start')}>
+            <button className="btn primary huge" onClick={() => act('round:start')}>
               🌙 Lancer la manche {s.round + 1}
             </button>
           )}
           {s.phase === 'finished' && (
-            <button className="btn danger huge" onClick={() => act('game:restart')}>
+            <button className="btn primary huge" onClick={() => act('game:restart')}>
               🔁 Nouvelle partie avec ce salon
             </button>
           )}
