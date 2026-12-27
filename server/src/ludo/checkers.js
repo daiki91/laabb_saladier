@@ -31,6 +31,7 @@ export const checkers = {
   modes: ['duel', 'equipes'],
   teamTalk: true,
   clock: true,
+  turnTimer: true,
   variants: Object.fromEntries(Object.entries(VARIANTS).map(([k, v]) => [k, v.label])),
 
   options(raw = {}) {
@@ -53,6 +54,7 @@ export const checkers = {
   },
 
   current: (st) => (st.result ? null : st.turn),
+  turnKey: (st) => st.history.length,
 
   act(st, side, type, p = {}) {
     if (type !== 'move') fail('Action inconnue.');
@@ -82,6 +84,8 @@ export const checkers = {
       quiet: st.quiet,
       drawPlies: VARIANTS[st.variant].drawPlies,
       moves: st.history.length,
+      forced: st.forced,
+      history: st.history,
     };
   },
 

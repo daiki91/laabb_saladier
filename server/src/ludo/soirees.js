@@ -29,6 +29,8 @@ export class SoireeRoom {
   constructor({ name, adminName, adminUser = null, settings = {}, restore = null }) {
     this.kind = 'soiree';
     this.sockets = new Set();
+    this.epoch = 0;
+    this.remote = new Map();
     this.onChange = () => {};
     if (restore) {
       Object.assign(this, restore, { members: new Map((restore.members ?? []).map((m) => [m.key, { ...m, sockets: 0 }])), sockets: new Set(), reactions: [], lastActivity: Date.now() });
@@ -66,15 +68,28 @@ export class SoireeRoom {
     return [...this.members.keys()];
   }
   snapshot() {
-    const { sockets, onChange, reactions, ...rest } = this; // eslint-disable-line no-unused-vars
+    const { sockets, onChange, reactions, epoch, remote, saving, stale, refreshing, onConflict, ...rest } = this; // eslint-disable-line no-unused-vars
     return { ...rest, members: [...this.members.values()].map((m) => ({ ...m, sockets: 0 })) };
   }
   static restore(s) {
     return new SoireeRoom({ restore: s });
   }
-  persist(action = null) {
+  async persist(action = null) {
     this.version++;
-    return saveRoom(this, action);
+    const res = await saveRoom(this, action);
+    if (res === 'conflict') await this.onConflict?.();
+    return res;
+  }
+  /** Reprend une version plus récente enregistrée par une autre instance. */
+  reload(snap) {
+    const local = new Map([...this.members].map(([k, m]) => [k, m.sockets]));
+    this.epoch++;
+    this.stale = false;
+    Object.assign(this, snap, { members: new Map((snap.members ?? []).map((m) => [m.key, { ...m, sockets: local.get(m.key) ?? 0 }])) });
+    for (const s of this.sockets) if (s.data.member) s.data.member = this.members.get(s.data.member.key) ?? null;
+  }
+  online(m) {
+    return Boolean(m && (m.sockets > 0 || this.remote.has(m.key)));
   }
   persistSoon() {
     saveSoon(this);
@@ -151,9 +166,9 @@ export class SoireeRoom {
   }
   sweep(now = Date.now()) {
     const host = this.members.get(this.adminKey);
-    if (host && host.sockets === 0 && now - host.lastSeen > 60_000) {
+    if (host && !this.online(host) && now - host.lastSeen > 60_000) {
       const co = this.coKey && this.members.get(this.coKey);
-      const next = co && co.sockets > 0 ? co : [...this.members.values()].find((m) => m.sockets > 0 && m.key !== this.adminKey);
+      const next = co && this.online(co) ? co : [...this.members.values()].find((m) => this.online(m) && m.key !== this.adminKey);
       if (next) {
         this.transferHost(next.key, true);
         return true;
@@ -244,7 +259,7 @@ export class SoireeRoom {
     const it = this.#item(id);
     if (it.status !== 'a_venir') fail('Cette activité a déjà été jouée.');
     const engine = LUDO_ENGINES[it.game];
-    const present = [...this.members.values()].filter((m) => m.sockets > 0);
+    const present = [...this.members.values()].filter((m) => this.online(m));
     if (present.length < 2) fail('Il faut au moins 2 participants connectés.');
     let mode = it.mode;
     if (mode === 'equipes' && present.length < 4) mode = engine.modes.includes('multi') && present.length >= 3 ? 'multi' : 'duel';
@@ -371,7 +386,7 @@ export class SoireeRoom {
       serverNow: now,
       hostKey: this.adminKey,
       coKey: this.coKey,
-      members: [...this.members.values()].map((m) => ({ key: m.key, name: m.name, role: m.role, team: m.team, connected: m.sockets > 0 })),
+      members: [...this.members.values()].map((m) => ({ key: m.key, name: m.name, role: m.role, team: m.team, connected: this.online(m) })),
       program: this.program.map((it) => ({ id: it.id, game: it.game, gameLabel: LUDO_ENGINES[it.game]?.label, mode: it.mode, title: it.title, time: it.time, status: it.status, roomCode: it.roomCode, results: it.results, reason: it.reason ?? null, players: it.players ?? null, votes: (this.votes[it.id] ?? []).length })),
       activity: this.activity,
       standings: this.standings(),

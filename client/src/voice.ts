@@ -70,6 +70,7 @@ class VoiceEngine {
   private box: HTMLDivElement | null = null;
   private listeners = new Set<() => void>();
   private snap: VoiceSnapshot;
+  private keepUntil = 0;
 
   constructor() {
     this.snap = this.build();
@@ -185,6 +186,16 @@ class VoiceEngine {
       this.connecting = false;
       this.emit();
     });
+  }
+
+  /** Changement de jeu dans le même salon : le prochain changement de page ne coupe pas le vocal. */
+  keep() {
+    this.keepUntil = Date.now() + 3000;
+  }
+
+  leavePage() {
+    if (Date.now() < this.keepUntil) this.keepUntil = 0;
+    else this.leave();
   }
 
   leave() {

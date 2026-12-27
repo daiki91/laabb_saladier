@@ -9,6 +9,8 @@ import type { ImposterState, IPlayer, ISettings } from '../types';
 import { useGameRoom, type RoomEvents } from '../useRoom';
 import { ImposterConfig } from './ImposteurHome';
 import { JoinForm } from './RoomPage';
+import SalonBar from '../components/SalonBar';
+import { Waiting, goneTitle } from '../components/ui';
 
 const EVENTS: RoomEvents = { resume: 'imposteur:resume', state: 'imposteur:state' };
 type Act = (type: string, payload?: unknown) => Promise<boolean>;
@@ -705,11 +707,11 @@ export default function ImposteurRoomPage() {
   }, []);
 
   if (status === 'need-join') return <JoinForm code={code} event="imposteur:join" game="L’Imposteur" onJoined={() => setStatus('ok')} />;
-  if (status === 'not-found' || status === 'kicked')
+  if (status === 'not-found' || status === 'kicked' || status === 'closed')
     return (
       <div className="center-screen">
         <div className="card narrow">
-          <h2>{status === 'kicked' ? 'Tu as été retiré du salon' : 'Salon introuvable'}</h2>
+          <h2>{goneTitle(status)}</h2>
           <Link className="btn primary" to="/amis">
             Retour à « Jouer avec mes amis »
           </Link>
@@ -738,6 +740,8 @@ export default function ImposteurRoomPage() {
         </span>
       </header>
       {!online && <div className="banner">Connexion perdue… reconnexion en cours</div>}
+      <Waiting s={s} />
+      <SalonBar s={s} act={act} />
       <main>
         <Game s={s} act={act} offset={offset} />
       </main>

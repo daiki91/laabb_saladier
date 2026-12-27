@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { ROUNDS, endRound, nextStarter, roundHooks, startMatch } from './rounds.js';
 import { fail, pick } from './util.js';
 
 /*
@@ -8,6 +9,15 @@ import { fail, pick } from './util.js';
 
 const SIZES = { classique: [7, 6], grande: [9, 7], petite: [6, 5] };
 
+const deal = (st) => {
+  st.board = Array(st.cols * st.rows).fill(-1);
+  st.moves = [];
+  st.line = null;
+  st.turn = nextStarter(st);
+};
+/** Parties enregistrées avant l'arrivée des manches. */
+const matchOf = (st) => (st.match ??= startMatch(1));
+
 export const connect4 = {
   key: 'puissance4',
   label: 'Puissance 4',
@@ -16,22 +26,28 @@ export const connect4 = {
   modes: ['duel', 'equipes'],
   teamTalk: true,
   clock: false,
+  turnTimer: true,
+  turnKey: (st) => `${matchOf(st).played}:${st.moves.length}`,
+  ...roundHooks(deal),
 
   options(raw = {}) {
     const grid = pick(raw.grid, Object.keys(SIZES), 'classique');
     const align = grid === 'grande' ? pick(Number(raw.align), [4, 5], 4) : 4;
-    return { grid, align, first: pick(raw.first, ['hasard', 'hote'], 'hasard') };
+    return { grid, align, rounds: pick(Number(raw.rounds), ROUNDS, 1), first: pick(raw.first, ['hasard', 'hote'], 'hasard') };
   },
 
   setup(o) {
     const [cols, rows] = SIZES[o.grid];
-    return { cols, rows, align: o.align, board: Array(cols * rows).fill(-1), turn: o.first === 'hote' ? 0 : randomInt(2), moves: [], result: null, line: null };
+    const st = { cols, rows, align: o.align, match: startMatch(o.rounds), result: null, roundOver: false, nextAt: null, starter: 1 - (o.first === 'hote' ? 0 : randomInt(2)) };
+    deal(st);
+    return st;
   },
 
-  current: (st) => (st.result ? null : st.turn),
+  current: (st) => (st.result || st.roundOver ? null : st.turn),
 
   act(st, side, type, p = {}) {
     if (type !== 'drop') fail('Action inconnue.');
+    if (st.result || st.roundOver) fail('La manche est terminée.');
     if (side !== st.turn) fail('Ce n’est pas ton tour.');
     const col = Number(p.col);
     if (!Number.isInteger(col) || col < 0 || col >= st.cols) fail('Colonne invalide.');
@@ -40,23 +56,24 @@ export const connect4 = {
     st.board[row * st.cols + col] = side;
     st.moves.push(col);
     const line = winLine(st, row, col, side);
-    if (line) st.result = { winners: [side], reason: `${st.align} jetons alignés` };
-    else if (st.moves.length === st.cols * st.rows) st.result = { winners: [], reason: 'Grille pleine : match nul' };
+    matchOf(st);
     st.line = line;
     st.turn = 1 - side;
+    if (line) endRound(st, side, `${st.align} jetons alignés`);
+    else if (st.moves.length === st.cols * st.rows) endRound(st, null, 'Grille pleine : match nul');
   },
 
   result: (st) => st.result,
 
   view(st) {
-    return { cols: st.cols, rows: st.rows, align: st.align, board: st.board, last: st.moves.at(-1) ?? null, line: st.line, moves: st.moves.length };
+    return { cols: st.cols, rows: st.rows, align: st.align, board: st.board, last: st.moves.at(-1) ?? null, line: st.line, moves: st.moves.length, history: st.moves, first: st.starter ?? null, match: matchOf(st), nextAt: st.roundOver ? st.nextAt : null };
   },
 
-  summary: (st) => ({ moves: st.moves.length, grid: `${st.cols}×${st.rows}` }),
+  summary: (st) => ({ moves: st.moves.length, rounds: matchOf(st).played, score: matchOf(st).wins.join('-'), grid: `${st.cols}×${st.rows}` }),
 
   /** IA : minimax alpha-bêta, profondeur selon le niveau. */
   bot(st, side, level = 'moyen') {
-    const depth = { facile: 2, moyen: 4, difficile: 6 }[level] ?? 4;
+    const depth = { facile: 2, moyen: 4, difficile: 7 }[level] ?? 4;
     const order = [...Array(st.cols).keys()].sort((a, b) => Math.abs(a - (st.cols - 1) / 2) - Math.abs(b - (st.cols - 1) / 2));
     if (level === 'facile' && randomInt(3) === 0) {
       const ok = order.filter((c) => landing(st, c) >= 0);

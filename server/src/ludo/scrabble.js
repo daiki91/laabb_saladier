@@ -40,7 +40,8 @@ export const scrabble = {
   noBot: true,
 
   options(raw = {}) {
-    return { lang: pick(raw.lang, ['fr', 'en'], 'fr'), variant: pick(raw.variant, ['classique', 'libre', 'defi'], 'classique') };
+    const variant = pick(raw.variant, ['classique', 'libre', 'defi'], 'classique');
+    return { lang: pick(raw.lang, ['fr', 'en'], 'fr'), variant, check: variant === 'classique' ? pick(raw.check, ['auto', 'contestation'], 'auto') : 'auto' };
   },
 
   setup(o, seats) {
@@ -58,7 +59,9 @@ export const scrabble = {
   turnKey: (st) => st.turnNo,
 
   act(st, seat, type, p = {}) {
+    if (type === 'challenge') return challenge(st, seat);
     if (seat !== st.turn) fail('Ce n’est pas ton tour.');
+    st.contest = null; // le joueur suivant a joué : le coup précédent n'est plus contestable
     const rack = st.racks[seat];
     if (type === 'pass') {
       st.history.push({ seat, pass: true });
@@ -80,7 +83,11 @@ export const scrabble = {
     }
     if (type !== 'place') fail('Action inconnue.');
     const placed = Array.isArray(p.tiles) ? p.tiles : [];
-    const { words, score, cells } = evaluate(st, seat, placed);
+    const contest = st.o.check === 'contestation';
+    const { words, score, cells } = evaluate(st, seat, placed, !contest);
+    // Dernier coup de la partie : plus personne ne pourrait le contester, il est donc toujours vérifié
+    if (contest && !st.bag.length && cells.length === rack.length) checkWords(st, words);
+    const before = { seat, rack: rack.slice(), scoreless: st.scoreless, first: st.first, score };
     for (const c of cells) {
       st.board[c.i] = { l: c.l, v: c.v, blank: c.blank, s: seat };
     }
@@ -92,13 +99,17 @@ export const scrabble = {
     st.history.push(entry);
     st.last = { seat, cells: cells.map((c) => c.i), words, score, bingo: entry.bingo };
     if (!st.racks[seat].length && !st.bag.length) return finish(st, seat);
+    if (contest) st.contest = { ...before, cells: cells.map((c) => c.i), words: words.map((w) => w.word) };
     endTurn(st, score);
   },
 
   result: (st) => st.result,
 
-  view(st, seat) {
+  view(st, seat, final = false) {
     return {
+      check: st.o.check ?? 'auto',
+      contest: st.contest && !st.result ? { seat: st.contest.seat, words: st.contest.words, mine: st.contest.seat === seat } : null,
+      recap: final ? recap(st) : null,
       board: st.board,
       rack: seat !== null && seat !== undefined ? st.racks[seat] : null,
       rackCounts: st.racks.map((r) => r.length),
@@ -115,7 +126,7 @@ export const scrabble = {
     };
   },
 
-  summary: (st) => ({ scores: st.scores, lang: st.o.lang, words: st.history.filter((h) => h.words).length }),
+  summary: (st) => ({ scores: st.scores, lang: st.o.lang, words: st.history.filter((h) => h.words && !h.challenge && !h.removed).length }),
   stats: (st, seat) => ({ score: st.scores[seat], best: Math.max(0, ...st.history.filter((h) => h.seat === seat && h.score).map((h) => h.score)) }),
   ranking(st) {
     const order = [...Array(st.seats).keys()].sort((a, b) => st.scores[b] - st.scores[a]);
@@ -128,8 +139,58 @@ export const scrabble = {
     return groups;
   },
   timeoutMove: () => ({ type: 'pass' }),
+  free: ['challenge'],
+  /** Points d'un placement en préparation. Ne dit pas si le mot existe : ce serait donner la réponse. */
+  preview(st, seat, p = {}) {
+    const { words, score } = evaluate(st, seat, Array.isArray(p.tiles) ? p.tiles : [], false);
+    return { words, score };
+  },
   bot: () => ({ type: 'pass' }),
 };
+
+function checkWords(st, words) {
+  for (const { word } of words) if (!known(st, word)) fail(`« ${word} » n’est pas dans le dictionnaire ${st.o.lang === 'en' ? 'anglais' : 'français'}.`);
+}
+const known = (st, text) => isWord(text, st.o.lang) || (st.o.lang === 'fr' && FR_EXTRA.has(text));
+
+/** Contestation : mot faux, le coup est retiré et son auteur perd son tour ; mot juste, le contestataire perd 5 points. */
+function challenge(st, seat) {
+  const c = st.contest;
+  if (!c || st.result) fail('Il n’y a plus rien à contester.');
+  if (c.seat === seat) fail('Tu ne peux pas contester ton propre mot.');
+  st.contest = null;
+  const wrong = c.words.filter((w) => !known(st, w));
+  if (!wrong.length) {
+    st.scores[seat] -= 5;
+    st.history.push({ seat, challenge: true, ok: false, against: c.seat, words: c.words.map((word) => ({ word, score: 0 })), penalty: 5 });
+    return;
+  }
+  const back = new Set(c.rack.map((t) => t.id));
+  const drawn = st.racks[c.seat].filter((t) => !back.has(t.id));
+  st.racks[c.seat] = c.rack;
+  st.bag = shuffle([...st.bag, ...drawn]);
+  for (const i of c.cells) st.board[i] = null;
+  st.scores[c.seat] -= c.score;
+  st.first = c.first;
+  st.scoreless = c.scoreless + 1;
+  const entry = st.history.findLast((h) => h.seat === c.seat && h.words && !h.challenge);
+  if (entry) Object.assign(entry, { removed: true, score: 0 });
+  st.history.push({ seat, challenge: true, ok: true, against: c.seat, words: wrong.map((word) => ({ word, score: 0 })) });
+  st.last = null;
+  st.turnNo++; // le joueur en cours récupère un temps complet
+  if (st.scoreless >= st.seats * 3) finish(st, null);
+}
+
+function recap(st) {
+  const played = st.history.filter((h) => h.words && !h.challenge && !h.removed);
+  return {
+    best: [...played].sort((a, b) => b.score - a.score).slice(0, 5).map((h) => ({ seat: h.seat, word: h.words[0].word, score: h.score, bingo: h.bingo })),
+    players: st.scores.map((score, s) => {
+      const mine = played.filter((h) => h.seat === s);
+      return { score, words: mine.reduce((n, h) => n + h.words.length, 0), average: mine.length ? Math.round(mine.reduce((n, h) => n + h.score, 0) / mine.length) : 0, bingos: mine.filter((h) => h.bingo).length };
+    }),
+  };
+}
 
 function endTurn(st, score) {
   st.scoreless = score > 0 ? 0 : st.scoreless + 1;
@@ -154,7 +215,7 @@ function finish(st, out) {
 }
 
 /** Vérifie un placement et calcule les mots et les points. Jette une erreur claire si c'est interdit. */
-function evaluate(st, seat, placed) {
+function evaluate(st, seat, placed, check = true) {
   const rack = st.racks[seat];
   if (!placed.length) fail('Pose au moins une lettre.');
   if (placed.length > 7) fail('Sept lettres au maximum.');
@@ -227,7 +288,7 @@ function evaluate(st, seat, placed) {
   let total = 0;
   for (const w of words) {
     const text = w.map((t) => t.l).join('');
-    if (st.o.variant !== 'libre' && !(isWord(text, st.o.lang) || (st.o.lang === 'fr' && FR_EXTRA.has(text)))) fail(`« ${text} » n’est pas dans le dictionnaire ${st.o.lang === 'en' ? 'anglais' : 'français'}.`);
+    if (check && st.o.variant !== 'libre' && !known(st, text)) fail(`« ${text} » n’est pas dans le dictionnaire ${st.o.lang === 'en' ? 'anglais' : 'français'}.`);
     if (st.o.variant === 'defi' && text.length < 4) fail(`Défi vocabulaire : « ${text} » est trop court (4 lettres minimum).`);
     let sum = 0;
     let mult = 1;

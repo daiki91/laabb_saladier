@@ -10,6 +10,8 @@ import type { PEvent, PPlayer, PResult, PSettings, PressionState } from '../type
 import { useGameRoom, type RoomEvents } from '../useRoom';
 import { PressionConfig } from './PressionHome';
 import { JoinForm } from './RoomPage';
+import SalonBar from '../components/SalonBar';
+import { Waiting, goneTitle } from '../components/ui';
 
 const EVENTS: RoomEvents = { resume: 'pression:resume', state: 'pression:state' };
 type Act = (type: string, payload?: unknown) => Promise<boolean>;
@@ -616,11 +618,11 @@ export default function PressionRoomPage() {
   }, []);
 
   if (status === 'need-join') return <JoinForm code={code} event="pression:join" game="Le Mot sous Pression" onJoined={() => setStatus('ok')} />;
-  if (status === 'not-found' || status === 'kicked')
+  if (status === 'not-found' || status === 'kicked' || status === 'closed')
     return (
       <div className="center-screen">
         <div className="card narrow">
-          <h2>{status === 'kicked' ? 'Tu as été retiré du salon' : 'Salon introuvable'}</h2>
+          <h2>{goneTitle(status)}</h2>
           <Link className="btn primary" to="/pression">
             Retour au Mot sous Pression
           </Link>
@@ -650,6 +652,8 @@ export default function PressionRoomPage() {
         </span>
       </header>
       {!online && <div className="banner">Connexion perdue… reconnexion en cours (ta place est gardée 90 s)</div>}
+      <Waiting s={s} />
+      <SalonBar s={s} act={act} />
       <main>
         <Game s={s} act={act} offset={offset} code={code} />
       </main>

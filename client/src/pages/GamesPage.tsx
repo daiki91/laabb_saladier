@@ -1,228 +1,155 @@
-import { Link } from 'react-router-dom';
+import { useMemo } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import GameTile from '../components/GameTile';
 import Shell from '../components/Shell';
-import { UniversalJoin } from './HomePage';
-import { GAME_INFO, GAME_PATH, SOLO_KEYS } from './shared';
+import { CATEGORY_INFO, CATEGORY_KEYS, GAMES, LEVELS, SORTS, inCategory, matches, sortGames, type CategoryKey, type Level, type SortKey } from '../games';
+import { useLiveCatalog, useSession } from '../session';
 
-const RULES = {
-  pression: [
-    'Chacun ajoute une lettre à tour de rôle, avec un mot secret en tête (scellé sur son téléphone).',
-    'Tu crois que le joueur précédent bluffe ? Conteste : il doit révéler son mot.',
-    'Mot valide : le contestataire perd 10 points. Sinon, c’est le bluffeur.',
-    '100 points au départ, à 0 on est éliminé. Mot terminé : +5.',
-  ],
-  imposteur: [
-    'Tout le monde reçoit le même mot secret… sauf un ou plusieurs imposteurs.',
-    'Imposteur avec un mot proche (Lune au lieu d’Étoile) ou sans aucun mot.',
-    'Chacun décrit son mot sans le dire, puis vote secret pour éliminer l’intrus.',
-    'L’imposteur sans mot qui devine le mot principal fait gagner son camp.',
-  ],
-  saladier: [
-    'Chaque joueur propose 3 mots secrets.',
-    'Le jeu forme les binômes en évitant les anciens partenaires.',
-    'Manche 1 : faire deviner avec des mots. Manche 2 : en mime.',
-    'Le binôme qui trouve le plus de mots gagne.',
-  ],
-  assassin: [
-    'Les rôles sont tirés au sort : civils ou assassins (1 à 3).',
-    'Autour d’une table (l’admin recense les morts) ou 100 % en ligne (la nuit se joue dans l’appli).',
-    'En ligne : médecin et détective en option, repaire vocal secret pour les assassins.',
-    'Discussion puis vote : le plus désigné est éliminé.',
-    'Les civils gagnent s’ils démasquent tous les assassins.',
-  ],
-  loupgarou: [
-    'La nuit, les Loups-Garous dévorent un villageois en secret.',
-    'Voyante, Sorcière, Cupidon, Petite Fille : des pouvoirs au choix du meneur.',
-    'Le jour, le village débat (chat) puis vote pour éliminer un suspect.',
-    'Le village gagne s’il élimine tous les loups.',
-  ],
-};
+/*
+ * Tous les jeux. Les filtres sont dans l'adresse : on peut partager « les jeux à 6 en moins de 20 minutes ».
+ */
+const PLAYERS: [string, string][] = [['1', 'Seul'], ['2', '2 joueurs'], ['3', '3 joueurs'], ['4', '4 joueurs'], ['6', '6 joueurs'], ['10', '10 et plus']];
+const TIMES: [string, string][] = [['10', '10 min au plus'], ['20', '20 min au plus'], ['45', '45 min au plus']];
+const STYLES: [string, string][] = [['rapide', 'Parties rapides'], ['strategie', 'Jeux de stratégie'], ['amis', 'Jeux entre amis'], ['equipe', 'En équipe'], ['ia', 'Contre l’ordinateur']];
 
 export default function GamesPage() {
+  const [q, setQ] = useSearchParams();
+  const { games, favorites, disabledGames } = useSession();
+  useLiveCatalog();
+  const get = (k: string) => q.get(k) ?? '';
+  const put = (k: string, v: string) =>
+    setQ(
+      (old) => {
+        const n = new URLSearchParams(old);
+        if (v && n.get(k) !== v) n.set(k, v);
+        else n.delete(k);
+        return n;
+      },
+      { replace: true },
+    );
+  const sort = (get('tri') in SORTS ? get('tri') : 'populaires') as SortKey;
+  const [text, players, time, level, style, cat] = [get('q'), get('joueurs'), get('duree'), get('niveau'), get('style'), get('categorie')];
+  const list = useMemo(() => {
+    const ok = GAMES.filter(
+      (g) =>
+        matches(g, text) &&
+        (!players || g.counts(Number(players))) &&
+        (!time || g.minutes[1] <= Number(time)) &&
+        (!level || g.level === (Number(level) as Level)) &&
+        (!cat || inCategory(g, cat as CategoryKey)) &&
+        (!style || (style === 'rapide' ? g.minutes[1] <= 10 : style === 'strategie' ? inCategory(g, 'strategie') : style === 'amis' ? g.max >= 4 : style === 'equipe' ? g.teams : g.bot)),
+    );
+    return sortGames(ok, sort, games, favorites).sort((a, b) => Number(disabledGames.includes(a.key)) - Number(disabledGames.includes(b.key)));
+  }, [text, players, time, level, style, cat, sort, games, favorites, disabledGames]);
+  const filtered = Boolean(text || players || time || level || style || cat);
+  // Sans filtre ni tri particulier : rangés par catégorie. Sinon : une seule liste, dans l'ordre demandé.
+  const shelves = !filtered && !q.get('tri');
+
   return (
     <Shell>
       <div className="page-head">
         <div>
-          <h1>Jeux</h1>
-          <p className="muted">Deux espaces : les jeux de société, à plusieurs dans un salon, et les mini-jeux, en solo ou en défi entre amis.</p>
+          <h1>Tous les jeux</h1>
+          <p className="muted">{GAMES.length} jeux, à jouer seul, à deux ou à toute la famille.</p>
         </div>
-        <nav className="chips" aria-label="Rubriques">
-          <a className="chip" href="#societe">
-            🎲 Jeux de société
-          </a>
-          <a className="chip" href="#solo">
-            🧩 Mini-jeux
-          </a>
-        </nav>
+      </div>
+      <div className="search-panel">
+        <label className="search-main">
+          Rechercher
+          <input type="search" value={text} onChange={(e) => (e.target.value ? put('q', e.target.value) : setQ((o) => (o.delete('q'), new URLSearchParams(o)), { replace: true }))} placeholder="Un nom, un genre, « 6 joueurs »…" />
+        </label>
+        <label>
+          Trier par
+          <select value={sort} onChange={(e) => put('tri', e.target.value)}>
+            {Object.entries(SORTS).map(([k, l]) => (
+              <option key={k} value={k}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Filter label="Joueurs" value={players} options={PLAYERS} onPick={(v) => put('joueurs', v)} />
+        <Filter label="Durée" value={time} options={TIMES} onPick={(v) => put('duree', v)} />
+        <Filter label="Niveau" value={level} options={([1, 2, 3] as Level[]).map((l) => [String(l), LEVELS[l]])} onPick={(v) => put('niveau', v)} />
+        <Filter label="Style" value={style} options={STYLES} onPick={(v) => put('style', v)} />
+        <Filter label="Catégorie" value={cat} options={CATEGORY_KEYS.map((c) => [c, CATEGORY_INFO[c].label])} onPick={(v) => put('categorie', v)} />
       </div>
 
-      <section id="societe" className="games-family">
-        <div className="family-head">
-          <span className="family-icon">🎲</span>
-          <div>
-            <h2>Jeux de société</h2>
-            <p className="muted">À plusieurs, dans un salon privé : l’hôte crée le salon et partage le code. Chat vocal intégré dans tous les salons.</p>
-          </div>
-          <Link className="btn ghost" to="/amis">
-            🎧 Jouer avec mes amis
-          </Link>
+      {!shelves && (
+        <div className="section-head">
+          <p aria-live="polite">
+            {list.length} jeu{list.length > 1 ? 'x' : ''}
+            {filtered ? ' trouvé' + (list.length > 1 ? 's' : '') : ''}
+          </p>
+          <button className="link-btn" onClick={() => setQ({}, { replace: true })}>
+            Tout effacer
+          </button>
         </div>
-        <Link to="/ludotheque" className="ludo-banner">
-          <span className="ludo-banner-art" aria-hidden>
-            ♟️🚢🔴
-          </span>
-          <span className="grow">
-            <span className="badge new">Nouveau · La Ludothèque</span>
-            <strong>Échecs, Dames, Puissance 4, Bataille navale, Dominos</strong>
-            <span>En 1 contre 1, en équipes de deux ou contre l’IA. Salons privés ou publics, spectateurs, revanche, classement ELO — et chat vocal d’équipe pour se concerter.</span>
-          </span>
-          <span className="btn primary">Ouvrir →</span>
-        </Link>
-      <div className="games-showcase">
-        <article className="showcase pression">
-          <div className="showcase-art" aria-hidden>
-            🔥
-          </div>
-          <div className="showcase-body">
-            <span className="badge new">Nouveau · en ligne</span>
-            <h2>Le Mot sous Pression</h2>
-            <p className="lead">Une lettre chacun, du bluff, et des contestations qui coûtent cher.</p>
-            <ul className="rules">
-              {RULES.pression.map((r) => (
-                <li key={r}>{r}</li>
+      )}
+      {!shelves && list.length === 0 && <p className="empty">Aucun jeu ne correspond. Essaie avec moins de critères, ou un autre nombre de joueurs.</p>}
+      {shelves ? (
+        CATEGORY_KEYS.map((c) => (
+          <section key={c} className="shelf" id={c}>
+            <h2>{CATEGORY_INFO[c].label}</h2>
+            <p className="muted">{CATEGORY_INFO[c].hint}</p>
+            <div className="tiles">
+              {list.filter((g) => g.category === c).map((g) => (
+                <GameTile key={g.key} g={g} />
               ))}
-            </ul>
-            <div className="btn-row">
-              <Link className="btn press big" to="/pression">
-                Jouer au Mot sous Pression
-              </Link>
             </div>
-          </div>
-        </article>
-        <article className="showcase imposteur">
-          <div className="showcase-art" aria-hidden>
-            🕵️
-          </div>
-          <div className="showcase-body">
-            <span className="badge new">Nouveau · en ligne</span>
-            <h2>L’Imposteur</h2>
-            <p className="lead">Bluff, déduction et mots secrets, avec chat vocal intégré.</p>
-            <ul className="rules">
-              {RULES.imposteur.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-            <div className="btn-row">
-              <Link className="btn imp big" to="/imposteur">
-                Jouer à L’Imposteur
-              </Link>
-              <Link className="btn ghost" to="/amis">
-                🎧 Jouer avec mes amis
-              </Link>
-            </div>
-          </div>
-        </article>
-        <article className="showcase saladier">
-          <div className="showcase-art" aria-hidden>
-            🥗
-          </div>
-          <div className="showcase-body">
-            <span className="badge ok">Disponible</span>
-            <h2>Saladier</h2>
-            <p className="lead">Jeu collectif de devinettes et de réflexion.</p>
-            <ul className="rules">
-              {RULES.saladier.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-            <div className="btn-row">
-              <Link className="btn primary big" to="/saladier">
-                Jouer au Saladier
-              </Link>
-              <Link className="btn ghost" to="/mots">
-                💡 Banque de mots
-              </Link>
-            </div>
-          </div>
-        </article>
-        <article className="showcase assassin">
-          <div className="showcase-art" aria-hidden>
-            🗡️
-          </div>
-          <div className="showcase-body">
-            <span className="badge new">Nouveau jeu</span>
-            <h2>Assassin</h2>
-            <p className="lead">Jeu de déduction, de stratégie et de manipulation.</p>
-            <ul className="rules">
-              {RULES.assassin.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-            <div className="btn-row">
-              <Link className="btn danger big" to="/assassin">
-                Jouer à Assassin
-              </Link>
-            </div>
-          </div>
-        </article>
-        <article className="showcase loupgarou">
-          <div className="showcase-art" aria-hidden>
-            🐺
-          </div>
-          <div className="showcase-body">
-            <span className="badge new">Nouveau jeu</span>
-            <h2>Loup-Garou</h2>
-            <p className="lead">Bluff, alliances et déduction, inspiré des Loups-Garous de Thiercelieux.</p>
-            <ul className="rules">
-              {RULES.loupgarou.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-            <div className="btn-row">
-              <Link className="btn lg big" to="/loupgarou">
-                Jouer au Loup-Garou
-              </Link>
-            </div>
-          </div>
-        </article>
-      </div>
-      <UniversalJoin />
-      </section>
-
-      <section id="solo" className="games-family">
-        <div className="family-head">
-          <span className="family-icon">🧩</span>
-          <div>
-            <h2>Mini-jeux</h2>
-            <p className="muted">Mot mystère, Mot du jour, Pendu et Mémoire : seul, en duel, en groupe ou en coopération. Chaque partie classée compte au classement, visible par tous.</p>
-          </div>
-          <Link className="btn ghost" to="/classement?f=solo">
-            🏆 Classement
-          </Link>
-        </div>
-        <Link to="/solo/mot-du-jour" className="daily-banner">
-          <span className="daily-icon">📅</span>
-          <span className="grow">
-            <strong>Mot du jour</strong>
-            <small>Le même mot pour tout le monde, une seule tentative par jour.</small>
-          </span>
-          <span className="btn primary">Jouer</span>
-        </Link>
-        <div className="online-games three">
-          {SOLO_KEYS.map((g) => (
-            <Link key={g} to={GAME_PATH[g]} className={`online-game solo ${g}`}>
-              <div className="online-game-art" aria-hidden>
-                {GAME_INFO[g].icon}
-              </div>
-              <div className="online-game-body">
-                <span className="badge ok">Solo</span>
-                <h3>{GAME_INFO[g].name}</h3>
-                <p>{GAME_INFO[g].tagline}</p>
-                <small className="muted">{GAME_INFO[g].players}</small>
-              </div>
-            </Link>
+          </section>
+        ))
+      ) : (
+        <div className="tiles">
+          {list.map((g) => (
+            <GameTile key={g.key} g={g} count={players ? Number(players) : undefined} />
           ))}
         </div>
-      </section>
+      )}
+      <p className="muted">
+        Envie d’en enchaîner plusieurs ? <Link to="/soirees">Organise une soirée jeux</Link>, <Link to="/tournois">lance un tournoi</Link> ou <Link to="/parcours">suis un parcours</Link>.
+      </p>
+    </Shell>
+  );
+}
+
+function Filter({ label, value, options, onPick }: { label: string; value: string; options: [string, string][]; onPick: (v: string) => void }) {
+  return (
+    <fieldset className="filter">
+      <legend>{label}</legend>
+      <div className="chips">
+        {options.map(([v, l]) => (
+          <button key={v} type="button" aria-pressed={value === v} className={`chip ${value === v ? 'on' : ''}`} onClick={() => onPick(v)}>
+            {l}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export function FavoritesPage() {
+  const { favorites } = useSession();
+  const list = favorites.map((k) => GAMES.find((g) => g.key === k)).filter((g) => g !== undefined);
+  return (
+    <Shell>
+      <div className="page-head">
+        <div>
+          <h1>Mes favoris</h1>
+          <p className="muted">Touche le cœur d’un jeu pour l’ajouter ou le retirer.</p>
+        </div>
+      </div>
+      {list.length ? (
+        <div className="tiles">
+          {list.map((g) => (
+            <GameTile key={g.key} g={g} />
+          ))}
+        </div>
+      ) : (
+        <p className="empty">
+          Aucun favori pour l’instant. <Link to="/jeux">Parcours les jeux</Link> et touche le cœur de ceux que tu veux retrouver ici.
+        </p>
+      )}
     </Shell>
   );
 }

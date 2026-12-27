@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { GameError, normalize } from './game.js';
+import { playName } from './identity.js';
+import { isDisabled } from './settings.js';
 import { recordMatch, friendKeys } from './matches.js';
 import * as db from './db.js';
+import { fromPlain, toPlain } from './ludo/persist.js';
 import { ENGINES, MINI_KEYS, normalized, today, dailyWord } from './minigames.js';
 
 /*
@@ -27,7 +30,51 @@ export { dailyWord, today };
 /* Sessions                                                            */
 /* ------------------------------------------------------------------ */
 
-const sessions = new Map(); // id -> session
+const sessions = new Map(); // id -> session (cache : la base fait foi, une autre instance a pu jouer la suite)
+
+function store(s) {
+  const { timer, ...snap } = s; // eslint-disable-line no-unused-vars
+  return db.query(
+    `INSERT INTO solo_sessions (id, snapshot) VALUES ($1, $2)
+     ON CONFLICT (id) DO UPDATE SET snapshot = EXCLUDED.snapshot, updated_at = now()`,
+    [s.id, JSON.stringify(toPlain(snap))],
+  );
+}
+const keep = (s) =>
+  store({ ...s, unsaved: undefined }).then(
+    () => (s.unsaved = false),
+    (err) => {
+      s.unsaved = true; // la copie en mémoire est plus récente que celle de la base
+      console.error('[solo] sauvegarde', err.message);
+    },
+  );
+const queues = new Map();
+/** Une seule opération à la fois par partie : lire, jouer, enregistrer. */
+function exclusive(id, fn) {
+  const run = (queues.get(id) ?? Promise.resolve()).then(fn);
+  const done = run.catch(() => {}).finally(() => queues.get(id) === done && queues.delete(id));
+  queues.set(id, done);
+  return run;
+}
+const withSession = (rawId, fn) => {
+  const id = String(rawId ?? '');
+  return exclusive(id, async () => {
+    const s = await session(id);
+    const before = JSON.stringify(toPlain({ ...s, timer: null, lastActivity: 0 }));
+    try {
+      return fn(s);
+    } finally {
+      // Une base en panne n'empêche pas de finir la partie sur cette instance
+      if (db.enabled && sessions.has(id) && before !== JSON.stringify(toPlain({ ...s, timer: null, lastActivity: 0 }))) await keep(s);
+    }
+  });
+};
+function armLimit(s) {
+  clearTimeout(s.timer);
+  if (!s.deadline || s.status !== 'playing') return;
+  s.timer = setTimeout(() => withSession(s.id, (x) => finish(x, 'lost')).catch(() => {}), Math.max(0, s.deadline - Date.now()) + 100);
+  s.timer.unref?.();
+}
 const dailyStarted = new Map(); // date -> Set(name_key)  (complète la contrainte unique en base)
 
 const secondsOf = (s) => {
@@ -81,6 +128,7 @@ function finish(s, status) {
     players: [
       {
         key: s.key,
+        userId: s.userId,
         name: s.name,
         team: 'Solo',
         role: null,
@@ -126,8 +174,17 @@ function safe(handler) {
   };
 }
 
-function session(id) {
-  const s = sessions.get(String(id ?? ''));
+async function session(id) {
+  let s = sessions.get(id);
+  if (db.enabled && /^[\w-]{36}$/.test(id)) {
+    const row = await db.query('SELECT snapshot FROM solo_sessions WHERE id = $1', [id]).then((r) => r.rows[0], () => null);
+    if (row && !s?.unsaved) {
+      clearTimeout(s?.timer);
+      s = fromPlain(row.snapshot);
+      sessions.set(id, s);
+      armLimit(s);
+    }
+  }
   if (!s) fail('SESSION_NOT_FOUND');
   s.lastActivity = Date.now();
   return s;
@@ -139,7 +196,8 @@ export function setupSolo(socket) {
     safe(async ({ game, name, options }) => {
       const engine = ENGINES[game];
       if (!engine) fail('Jeu inconnu.');
-      const display = clean(name).slice(0, 24);
+      if (isDisabled(game)) fail('Ce jeu est momentanément indisponible.');
+      const display = clean(await playName(socket.data.user, name)).slice(0, 24);
       const key = normalize(display);
       if (!key) fail('Choisis un pseudo pour apparaître au classement.');
       const opts = engine.options(options ?? {});
@@ -148,52 +206,55 @@ export function setupSolo(socket) {
         if (!(await claimDaily(key, today(), id))) fail(`${display} a déjà joué le mot du jour. Reviens demain !`);
       }
       const seed = engine.prepare(opts);
-      const s = { id, game, key, name: display, opts, state: engine.start(opts, seed), status: 'playing', startedAt: Date.now(), lastActivity: Date.now(), deadline: null };
+      const s = { id, game, key, userId: socket.data.user?.id ?? null, name: display, opts, state: engine.start(opts, seed), status: 'playing', startedAt: Date.now(), lastActivity: Date.now(), deadline: null };
       const limit = engine.timeLimit(opts);
       if (limit) {
         s.deadline = s.startedAt + limit * 1000;
-        s.timer = setTimeout(() => finish(s, 'lost'), limit * 1000 + 100);
-        s.timer.unref?.();
+        armLimit(s);
       }
       sessions.set(s.id, s);
+      if (db.enabled) await keep(s);
       return { view: viewOf(s) };
     }),
   );
 
   socket.on(
     'solo:act',
-    safe(({ id, type, payload }) => {
-      const s = session(id);
+    safe(({ id, type, payload }) => withSession(id, (s) => {
       if (s.deadline && Date.now() > s.deadline) finish(s, 'lost');
       if (s.status !== 'playing') fail(s.status === 'lost' && s.deadline && Date.now() > s.deadline ? 'Temps écoulé !' : 'Cette partie est terminée.');
       const out = ENGINES[s.game].act(s.state, type, payload);
       if (out) finish(s, out);
       return { view: viewOf(s) };
-    }),
+    })),
   );
 
   socket.on(
     'solo:get',
-    safe(({ id }) => {
-      const s = session(id);
+    safe(({ id }) => withSession(id, (s) => {
       if (s.deadline && Date.now() > s.deadline) finish(s, 'lost');
       return { view: viewOf(s) };
-    }),
+    })),
   );
 
   // Abandon : compte comme un échec pour le mot du jour (pas de deuxième essai), et révèle le mot.
   socket.on(
     'solo:quit',
     safe(({ id }) => {
-      const s = sessions.get(String(id ?? ''));
-      if (!s) return {};
+      return withSession(id, (s) => {
       if (s.status === 'playing') {
         if (s.opts.mode === 'daily') finish(s, 'quit');
         else s.status = 'quit';
       }
       const view = s.opts.mode === 'daily' ? viewOf(s) : null;
+      clearTimeout(s.timer);
       sessions.delete(s.id);
+      if (db.enabled) db.write('DELETE FROM solo_sessions WHERE id = $1', [s.id]);
       return { view };
+      }).catch((err) => {
+        if (err.message === 'SESSION_NOT_FOUND') return {};
+        throw err;
+      });
     }),
   );
 }
@@ -202,6 +263,7 @@ export function setupSolo(socket) {
 setInterval(() => {
   const limit = Date.now() - 3 * 3600_000;
   for (const [id, s] of sessions) if (s.lastActivity < limit) sessions.delete(id);
+  if (sessions.size) db.write(`DELETE FROM solo_sessions WHERE updated_at < now() - interval '3 days'`);
   for (const d of dailyStarted.keys()) if (d < today()) dailyStarted.delete(d);
 }, 15 * 60_000).unref();
 

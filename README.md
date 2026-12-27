@@ -17,13 +17,78 @@ classements général / par jeu / entre amis. Logo : `images/logo_comlaab.PNG` (
 | Saladier : créer / rejoindre | `/saladier` → salon `/r/CODE` |
 | Assassin : créer / rejoindre | `/assassin` → salon `/a/CODE` |
 | Loup-Garou : créer / rejoindre | `/loupgarou` → salon `/l/CODE` |
-| Ludothèque : 13 jeux de société | `/ludotheque`, `/j/CODE` |
+| Ludothèque : 15 jeux de société | `/ludotheque`, `/j/CODE` |
 | Tournois, soirées jeux, parcours | `/tournois`, `/soirees`, `/parcours` |
 | Mini-jeux, Mot du jour, défis entre amis | `/solo`, `/solo/mot-du-jour`, `/m/CODE` |
 | Paramètres de jeu (thème, accessibilité, son) | `/parametres` |
 | Historique des parties (classement de chaque partie) | `/historique` |
 | Classement général, par jeu, entre amis | `/classement` |
 | Profil d'un joueur (par pseudo) | `/profil` |
+
+## Plateforme : comptes, amis, catalogue (décembre 2026)
+
+| Page | Adresse |
+| --- | --- |
+| Accueil : actions rapides, reprise des parties, « Trouver un jeu pour nous » | `/` |
+| Tous les jeux : recherche, filtres, tri (les critères sont dans l'adresse, donc partageables) | `/jeux` |
+| Parties publiques, amis, favoris, statistiques et face-à-face | `/parties`, `/mes-amis`, `/favoris`, `/statistiques` |
+| Compte (facultatif) et administration | `/compte`, `/admin` |
+
+**Catalogue** : une fiche par jeu dans `client/src/games.ts` (nombre de joueurs réellement acceptés, durée, niveau, catégorie).
+C'est la seule source pour l'accueil, la recherche et l'assistant. Illustrations : `client/src/components/GameArt.tsx`.
+
+**Invités et membres** partagent la table `users`. Créer un compte transforme la ligne de l'invité : rien n'est recopié, donc rien
+n'est perdu ni compté deux fois. Se connecter à un compte existant propose de fusionner les parties d'invité (`mergeGuest`).
+- Mots de passe : scrypt. Sessions : cookie httpOnly, seule l'empreinte est en base. Tentatives limitées.
+- Le pseudo d'un membre est réservé. Un pseudo d'avant les comptes revient au premier qui l'enregistre, avec son historique
+  (tracé dans le journal d'administration).
+- **Lien par e-mail** : connexion sans mot de passe, 20 minutes, usage unique (mêmes variables que ci-dessous).
+- **Google** : `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` et `APP_URL` ; adresse de retour à déclarer chez Google :
+  `<APP_URL>/api/auth/google/retour`. Sans ces variables, le bouton n'apparaît pas. Google n'ouvre jamais un compte existant dont
+  l'adresse n'a pas été confirmée : il faut le relier depuis « Mon compte ».
+- Mot de passe perdu : code de secours remis à l'inscription, ou lien par e-mail si `RESEND_API_KEY`, `MAIL_FROM` et `APP_URL` sont définies.
+
+**Premier administrateur** : crée ton compte sur le site, puis, avec le `.env` de production : `npm run admin -- <pseudo>`.
+
+**Nouveaux jeux** : Othello et Gomoku (`server/src/ludo/othello.js`, `gomoku.js`), IA à trois niveaux. Scrabble : mots contestables en
+option, aperçu des points calculé par le serveur. Dames : clic, toucher, glisser-déposer et clavier passent par la même fonction.
+
+**Salon commun à tous les jeux** (`server/src/salon.js`, `client/src/components/SalonBar.tsx`) : invitation par code, lien, QR code ou
+WhatsApp ; salon public ou privé ; verrou ; arrivées à accepter ; exclusion durable (l'hôte peut lever l'interdiction) ; une seule
+place par joueur ; quitter, fermer ; hôte transféré à la main, ou tout seul après une minute d'absence ; vote (dès 3 votants) pour
+changer d'hôte ou retirer quelqu'un ; réactions, avis d'arrivée et de départ ; réglages Rapide et Classique (`presets.ts`).
+En pleine partie de Loup-Garou, d'Assassin autour d'une table ou de Saladier, le rôle d'hôte ne va jamais à quelqu'un qui joue encore.
+Un nouveau jeu hérite de tout cela sans rien écrire.
+
+**Ajouts aux jeux** : Morpion (3 × 3, 5 × 5, glissant), manches en 1, 3 ou 5 pour le Morpion et Puissance 4 (`ludo/rounds.js`), revue des
+coups de Puissance 4 ; Saladier : 1 à 10 mots par joueur, une ou deux manches, binômes ou équipes équilibrées.
+
+**Test de charge** (serveur local seulement) : `node server/scripts/charge.mjs http://localhost:3001 60`.
+
+**Changer de jeu** : en salle d'attente ou en fin de partie, l'hôte passe à n'importe quel jeu (`server/src/switch.js`). Le salon garde
+son code, ses joueurs, son chat commun et son vocal ; une ancienne adresse mène au nouveau jeu. Exceptions : soirées et tournois.
+
+### Plusieurs instances du serveur
+
+Vercel peut faire tourner plusieurs copies du serveur et coupe chaque connexion après 5 minutes. Pour **tous les jeux, solo compris** :
+- la base n'accepte qu'une écriture par version ; l'instance devancée relit l'état et rejoue l'action (`persist.js`, `sync.js`) ;
+- les autres instances sont prévenues par LISTEN / NOTIFY (`bus.js`), avec relecture toutes les 2 s en secours ;
+- un salon inconnu en mémoire est chargé depuis la base ; la présence des joueurs est partagée (table `presence`).
+
+Loup-Garou, Assassin, L'Imposteur, Mot sous Pression, Saladier et Défi partagent `server/src/saved-room.js` : les chronos sont des
+étapes nommées (`arm(30, 'vote')` puis `onDue`), donc enregistrables ; l'historique et les statistiques ne sont écrits qu'une fois
+l'action enregistrée. Après une coupure de tous les serveurs, le chrono est gelé jusqu'au retour des joueurs (30 s au plus après le
+premier), et le Saladier est mis en pause. Les parties solo sont dans `solo_sessions` (3 jours).
+
+**Vocal** : la mise en relation passe d'une instance à l'autre par LISTEN / NOTIFY. Sans connexion directe à la base
+(`DATABASE_URL_UNPOOLED`), deux joueurs reliés à deux instances ne s'entendent pas.
+
+### Tests
+
+```bash
+npm test                                                    # moteurs de jeu
+TEST_DATABASE_URL=postgresql://…/base_jetable npm test      # + deux serveurs réels sur une base VIDE (elle est effacée !)
+```
 
 ## Espace Jeux : jeux de société et mini-jeux (`/jeux`)
 
@@ -78,7 +143,7 @@ rappel quotidien. Les réglages sont gardés dans le navigateur.
 
 ## La Ludothèque (`/ludotheque` → salon `/j/CODE`)
 
-Treize jeux de société dans un salon commun. Le serveur est l'arbitre (`server/src/ludo/`) : chaque jeu a **son propre moteur
+Quinze jeux de société dans un salon commun. Le serveur est l'arbitre (`server/src/ludo/`) : chaque jeu a **son propre moteur
 de règles** (options, setup, act, view, result, IA) ; le salon commun gère sièges, équipes, chat, vocal, pendules, IA et sauvegarde.
 Les informations privées (mains, chevalets, flottes, mot à dessiner, bonne réponse du quiz) ne sont jamais envoyées aux autres joueurs.
 
@@ -86,6 +151,7 @@ Les informations privées (mains, chevalets, flottes, mot à dessiner, bonne ré
 | --- | --- | --- | --- |
 | Stratégie | ♟️ Échecs | 1c1, 2c2 (consultation) | règles complètes, pendule, notation française, ELO |
 | Stratégie | ⚪ Dames | 1c1, 2c2 | internationale, brésilienne, anglaise ; prise majoritaire, dames volantes |
+| Stratégie | ⚫ Othello · ✳️ Gomoku | 1c1, 2c2 | cases jouables affichées, passe automatique ; règles classiques ou avancées |
 | Affrontement | 🔴 Puissance 4 · 🚢 Bataille navale | 1c1, 2c2 | grilles personnalisées ; flotte secrète |
 | Plateau | 🎲 Backgammon | 1c1 | 2 dés, doubles, barre, blocage, sortie, « maximum de dés », gammon, videau jusqu’à ×64 ; match en 1/3/5/7 points, pendule, temps par tour |
 | Plateau | 🐎 Ludo / Petits chevaux | 2–4, 2c2 | sortie sur 6 (ou 6 et 1), captures, cases protégées, nombre exact, mode rapide |
@@ -368,8 +434,7 @@ En production, le serveur Node sert aussi l'application React compilée : un seu
 | Start Command | `npm start` |
 | Variables d'environnement | toutes celles de `.env` (Postgres, Auth, Object Storage) |
 
-Les parties en cours sont gardées en mémoire par le serveur : utilise **une seule instance**.
-Si le serveur redémarre, les salons ouverts sont perdus (l'historique, lui, reste dans Neon).
+Les parties sont enregistrées dans PostgreSQL : elles reprennent après un redémarrage. Sans base, elles restent en mémoire et sont perdues.
 
 Frontend séparé (Vercel) : définir `VITE_SERVER_URL=https://ton-backend` côté client
 et `CLIENT_ORIGIN=https://ton-front.vercel.app` côté serveur.

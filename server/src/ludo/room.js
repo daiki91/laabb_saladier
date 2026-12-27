@@ -1,8 +1,11 @@
+import { newHall } from '../salon.js';
 import { EventEmitter } from 'node:events';
 import { randomInt, randomUUID } from 'node:crypto';
 import { GameError, normalize } from '../game.js';
 import { recordMatch } from '../matches.js';
 import { ludoRooms, newCode } from '../registry.js';
+import { isDisabled } from '../settings.js';
+import { soften } from '../moderation.js';
 import { LUDO_ENGINES, LUDO_KEYS } from './index.js';
 import { saveRoom, saveSoon } from './persist.js';
 
@@ -33,14 +36,22 @@ const BOT_LEVELS = ['facile', 'moyen', 'difficile'];
 const TEAM = ['A', 'B'];
 const HOST_GRACE = 60_000;
 
+/** Le même message que son dernier, moins de 15 s après : c'est du spam. */
+const repeated = (list, author, text) => {
+  const last = list?.findLast((x) => x.author === author);
+  return last && last.text === soften(text) && Date.now() - last.at < 15_000;
+};
+
 export class LudoRoom {
-  constructor({ name, adminName, adminUser = null, settings = {}, restore = null, meta = null }) {
+  constructor({ name, adminName, adminUser = null, settings = {}, code = null, restore = null, meta = null, live = false }) {
     this.kind = 'ludo';
     this.sockets = new Set();
+    this.remote = new Map(); // joueurs reliés à une autre instance du serveur (rempli par sync.js)
     this.onChange = () => {};
     this.timers = {};
-    if (restore) return this.#load(restore);
-    this.code = newCode();
+    this.epoch = 0; // augmente à chaque relecture depuis la base : les sauvegardes en attente deviennent caduques
+    if (restore) return this.#load(restore, live);
+    this.code = code ?? newCode(); // `code` : le salon change de jeu et garde son code
     this.uid = randomUUID();
     this.name = clean(name).slice(0, 40) || 'Partie entre amis';
     this.adminUser = adminUser;
@@ -50,8 +61,9 @@ export class LudoRoom {
     this.password = '';
     this.version = 0;
     this.recentIds = [];
+    this.hall = newHall(); // verrou, demandes, exclusions, vote (voir salon.js)
     this.meta = meta; // { tournament: { id, match }, soiree: { code, item }, locked, autoStart }
-    this.settings = { game: 'puissance4', mode: 'duel', players: 2, options: {}, visibility: 'prive', teamChat: true, teamPlay: 'alterne', time: 0, increment: 0, turnTime: 0, absence: 5, botLevel: 'moyen' };
+    this.settings = { game: 'puissance4', mode: 'duel', players: 2, options: {}, visibility: 'prive', teamChat: true, teamPlay: 'alterne', time: 0, increment: 0, turnTime: 0, absence: 5, botLevel: 'moyen', spectators: true };
     this.seats = [null, null];
     this.botCount = 0;
     this.updateSettings(settings, true);
@@ -87,6 +99,7 @@ export class LudoRoom {
       version: this.version,
       recentIds: this.recentIds,
       meta: this.meta,
+      hall: this.hall,
       settings: this.settings,
       seats: this.seats,
       botCount: this.botCount,
@@ -100,13 +113,16 @@ export class LudoRoom {
       drawOffer: this.drawOffer,
       paused: this.paused,
       lineup: this.lineup,
+      series: this.series,
+      moveCount: this.moveCount,
+      turnSig: this.turnSig,
       chat: this.chat,
       log: this.log,
       lastActivity: this.lastActivity,
     };
   }
 
-  #load(s) {
+  #load(s, live = false) {
     Object.assign(this, {
       code: s.code,
       uid: s.uid ?? randomUUID(),
@@ -119,6 +135,7 @@ export class LudoRoom {
       version: s.version ?? 0,
       recentIds: s.recentIds ?? [],
       meta: s.meta ?? null,
+      hall: s.hall ?? newHall(),
       settings: s.settings,
       seats: s.seats,
       botCount: s.botCount ?? 0,
@@ -132,25 +149,56 @@ export class LudoRoom {
       drawOffer: s.drawOffer ?? null,
       paused: s.paused ?? null,
       lineup: s.lineup ?? null,
+      series: s.series ?? null,
+      moveCount: s.moveCount ?? 0,
+      turnSig: s.turnSig,
       chat: s.chat ?? { salon: [] },
       log: s.log ?? [],
       reactions: [],
       lastActivity: Date.now(),
     });
     // Reprise après redémarrage : la partie attend le retour des joueurs (les pendules ne tournent pas pendant la coupure)
-    if (this.phase === 'playing' && !this.paused) this.#pause('restart', null, s.lastActivity ?? Date.now());
-    this.addLog('💾 Partie restaurée après un redémarrage du serveur.');
+    if (!live) {
+      if (this.phase === 'playing' && !this.paused) this.#pause('restart', null, s.lastActivity ?? Date.now());
+      this.addLog('💾 Partie restaurée après un redémarrage du serveur.');
+    }
     this.#rearm();
   }
 
-  static restore(snapshot) {
-    return new LudoRoom({ restore: snapshot });
+  /** @param live partie en train de se jouer sur une autre instance : on la suit sans la mettre en pause. */
+  static restore(snapshot, live = false) {
+    return new LudoRoom({ restore: snapshot, live });
+  }
+
+  /** Remplace l'état par une version plus récente venue de la base, sans déconnecter les appareils reliés ici. */
+  reload(snapshot) {
+    this.#clearTimers();
+    const local = new Map([...this.members].map(([k, m]) => [k, m.sockets]));
+    this.epoch++;
+    this.stale = false;
+    this.effects = [];
+    this.#load(snapshot, true);
+    for (const m of this.members.values()) m.sockets = local.get(m.key) ?? 0;
+    for (const s of this.sockets) {
+      if (s.data.member) s.data.member = this.members.get(s.data.member.key) ?? null;
+    }
+  }
+
+  /** Connecté ici ou sur une autre instance. */
+  online(m) {
+    return Boolean(m && (m.sockets > 0 || this.remote.has(m.key)));
   }
 
   /** Nouvelle version + sauvegarde (action et état) dans une transaction. */
-  persist(action = null) {
+  async persist(action = null) {
     this.version++;
-    return saveRoom(this, action);
+    const effects = this.effects ?? [];
+    this.effects = [];
+    const res = await saveRoom(this, action);
+    // Une autre instance a joué avant nous : notre action n'a jamais existé, on repart de la version enregistrée
+    if (res === 'conflict') await this.onConflict?.();
+    else for (const fn of effects) fn(); // résultats et événements : seulement une fois l'état enregistré
+    return res;
   }
 
   persistSoon() {
@@ -258,6 +306,7 @@ export class LudoRoom {
     if (this.password && clean(opts.password) !== this.password) fail(opts.password ? 'Mot de passe incorrect.' : 'Ce salon est protégé par un mot de passe.');
     const free = this.seats.indexOf(null);
     const sit = this.phase === 'lobby' && free >= 0 && !opts.spectate && !this.meta?.locked;
+    if (!sit && this.settings.spectators === false && !this.meta?.locked) fail(this.phase === 'lobby' && free < 0 ? 'Ce salon est complet et n’accepte pas les spectateurs.' : 'Ce salon n’accepte pas les spectateurs.');
     const m = this.#newMember(name, sit ? 'player' : 'spectator');
     if (sit) this.seats[free] = m.key;
     this.addLog(`${m.name} a rejoint le salon${sit ? '' : ' (spectateur)'}.`);
@@ -286,17 +335,18 @@ export class LudoRoom {
     if (this.log.length > 80) this.log.shift();
   }
 
-  /** Présence : appelé à chaque connexion / déconnexion d'un appareil. */
-  presence(member) {
-    if (!member) return;
-    member.lastSeen = Date.now();
+  /** Présence : appelé à chaque arrivée d'un appareil (ici ou sur une autre instance). Renvoie true si la partie a changé d'état. */
+  presence(member = null) {
+    const before = `${this.phase}|${Boolean(this.paused)}`;
+    if (member) member.lastSeen = Date.now();
     // Reprise automatique quand tous les joueurs humains sont revenus après un redémarrage
     if (this.paused?.reason === 'restart' || this.paused?.reason === 'absents') {
       const humans = (this.lineup ?? []).filter((l) => !this.members.get(l.key)?.bot && !this.members.get(l.key)?.standIn);
-      if (humans.length && humans.every((l) => (this.members.get(l.key)?.sockets ?? 0) > 0)) this.resume(null, true);
+      if (humans.length && humans.every((l) => this.online(this.members.get(l.key)))) this.resume(null, true);
     }
     // Départ automatique (tournois, soirées) dès que tout le monde est là et prêt
     if (this.phase === 'lobby' && this.meta?.autoStart) this.#maybeAutoStart();
+    return before !== `${this.phase}|${Boolean(this.paused)}`;
   }
 
   /* ---------- salle d'attente ---------- */
@@ -306,6 +356,7 @@ export class LudoRoom {
     if (this.meta?.locked && !initial) fail('Les règles de cette rencontre sont fixées par l’organisateur.');
     const game = LUDO_KEYS.includes(s.game) ? s.game : this.settings.game;
     const engine = LUDO_ENGINES[game];
+    if (isDisabled(game) && (initial || game !== this.settings.game)) fail(`${engine.label} est momentanément indisponible.`);
     const mode = engine.modes.includes(s.mode) ? s.mode : engine.modes.includes(this.settings.mode) && game === this.settings.game ? this.settings.mode : engine.modes[0];
     const maxP = engine.maxPlayers ?? 4;
     const players = mode === 'multi' ? Math.max(3, Math.min(maxP, Number(s.players) || this.settings.players || 3)) : mode === 'equipes' ? 4 : 2;
@@ -327,6 +378,7 @@ export class LudoRoom {
       increment,
       turnTime,
       absence: pickNum(s.absence ?? this.settings.absence, [0, 2, 5, 10, 30], 5),
+      spectators: s.spectators === undefined ? this.settings.spectators !== false : s.spectators !== false && s.spectators !== 'false',
       botLevel: BOT_LEVELS.includes(s.botLevel) ? s.botLevel : this.settings.botLevel,
     };
     if (s.password !== undefined) this.password = clean(s.password).slice(0, 30);
@@ -422,7 +474,7 @@ export class LudoRoom {
     if (this.phase !== 'lobby' || this.seats.some((k) => !k)) return;
     const all = this.seats.every((k) => {
       const m = this.members.get(k);
-      return m && (m.bot || (m.sockets > 0 && m.ready));
+      return m && (m.bot || (this.online(m) && m.ready));
     });
     if (all) {
       try {
@@ -475,7 +527,7 @@ export class LudoRoom {
     if (force) {
       for (const k of this.seats) {
         const m = this.members.get(k);
-        if (m && !m.bot && m.sockets === 0) {
+        if (m && !m.bot && !this.online(m)) {
           m.standIn = true;
           this.addLog(`🤖 ${m.name} est absent : une IA joue à sa place.`);
         }
@@ -484,6 +536,7 @@ export class LudoRoom {
     this.state = e.unit === 'seat' ? e.setup(this.settings.options, this.seatCount, this.teams ? TEAM : null, this.lineup.map((l) => l.name)) : e.setup(this.settings.options);
     this.phase = 'playing';
     this.startedAt = Date.now();
+    this.moveCount = 0;
     this.relay = [0, 0];
     this.drawOffer = null;
     this.paused = null;
@@ -546,6 +599,19 @@ export class LudoRoom {
     this.#afterMove(before, e.turnKey?.(this.state));
   }
 
+  /** Questions sans effet sur la partie : indice (entraînement contre l'IA seulement) ou aperçu d'un coup. */
+  ask(key, type, payload) {
+    const seat = this.seatOf(key);
+    const e = this.engine;
+    if (this.phase !== 'playing' || this.paused || seat < 0) fail('Pas maintenant.');
+    const actor = this.#actorOf(seat);
+    if (type === 'preview' && e.preview) return e.preview(this.state, actor, payload);
+    if (type !== 'hint' || e.unit !== 'side' || e.noBot) fail('Pas d’indice dans ce jeu.');
+    if (!this.hasBots) fail('Les indices sont réservés à l’entraînement contre l’IA.');
+    if (!this.#canAct(seat)) fail('Attends ton tour pour demander un indice.');
+    return e.bot(this.state, actor, 'difficile');
+  }
+
   #move(seat, type, payload) {
     const e = this.engine;
     const st = this.state;
@@ -556,6 +622,7 @@ export class LudoRoom {
       if (used >= this.clock.left[before]) return this.#timeout(before);
     }
     e.act(st, actor, type, payload);
+    this.moveCount = (this.moveCount ?? 0) + 1;
     if (this.drawOffer !== null && this.drawOffer !== actor) this.drawOffer = null;
     const after = e.current(st);
     if (before !== null && after !== before && e.unit === 'side') this.relay[before]++;
@@ -698,8 +765,8 @@ export class LudoRoom {
     let changed = false;
     // Hôte absent : le rôle passe au premier joueur humain connecté
     const host = this.members.get(this.adminKey);
-    if (host && host.sockets === 0 && now - (host.lastSeen ?? 0) > HOST_GRACE) {
-      const next = [...this.members.values()].find((m) => !m.bot && m.sockets > 0 && m.key !== this.adminKey);
+    if (host && !this.online(host) && now - (host.lastSeen ?? 0) > HOST_GRACE) {
+      const next = [...this.members.values()].find((m) => !m.bot && this.online(m) && m.key !== this.adminKey);
       if (next) {
         this.transferHost(next.key, true);
         changed = true;
@@ -708,7 +775,7 @@ export class LudoRoom {
     if (this.phase !== 'playing') return changed;
     const humans = this.lineup.filter((l) => !this.members.get(l.key)?.bot);
     // Tout le monde est parti : la partie est conservée en pause
-    if (!this.paused && humans.length && humans.every((l) => (this.members.get(l.key)?.sockets ?? 0) === 0 && now - (this.members.get(l.key)?.lastSeen ?? 0) > 30_000)) {
+    if (!this.paused && humans.length && humans.every((l) => !this.online(this.members.get(l.key)) && now - (this.members.get(l.key)?.lastSeen ?? 0) > 30_000)) {
       this.#pause('absents', null, now);
       this.addLog('⏸ Tous les joueurs sont partis : partie conservée, elle reprendra à leur retour.');
       return true;
@@ -717,7 +784,7 @@ export class LudoRoom {
     const limit = this.settings.absence * 60_000;
     for (let i = 0; i < this.lineup.length; i++) {
       const m = this.members.get(this.lineup[i].key);
-      if (!m || m.bot || m.standIn || m.sockets > 0 || now - (m.lastSeen ?? 0) < limit || !this.#canAct(i)) continue;
+      if (!m || m.bot || m.standIn || this.online(m) || now - (m.lastSeen ?? 0) < limit || !this.#canAct(i)) continue;
       if (this.engine.unit === 'side' || this.seatCount === 2) {
         this.addLog(`⌛ ${m.name} est absent depuis plus de ${this.settings.absence} min : forfait.`);
         this.resign(m.key, true);
@@ -781,18 +848,30 @@ export class LudoRoom {
     else ranking = draw ? [this.lineup.map((_, i) => i)] : [winSeats, this.lineup.map((_, i) => i).filter((i) => !winSeats.includes(i))].filter((g) => g.length);
     const rankOf = (i) => 1 + ranking.slice(0, ranking.findIndex((g) => g.includes(i))).reduce((n, g) => n + g.length, 0);
     const stats = (i) => ({ side: e.unit === 'side' ? i % 2 : null, seat: i, ...(e.stats ? e.stats(this.state, this.#actorOf(i)) : {}) });
+    // Partie quittée avant d'avoir vraiment commencé : ni victoire ni défaite enregistrées
+    const tooShort = Boolean(res.forfeit) && !this.meta?.tournament && this.playedMoves() < this.lineup.length;
+    const ranked = !this.hasBots && !tooShort;
+    const sig = [...this.lineup].map((l) => l.key).sort().join('|');
+    if (this.series?.sig !== sig) this.series = { sig, played: 0, draws: 0, wins: {} };
+    if (!tooShort) {
+      this.series.played++;
+      if (draw) this.series.draws++;
+      else for (const i of winSeats) this.series.wins[this.lineup[i].key] = (this.series.wins[this.lineup[i].key] ?? 0) + 1;
+    }
     this.results = {
+      tooShort,
       reason: res.reason,
       draw,
       winners: winSeats.map((i) => this.lineup[i].key),
       winnerLabel: draw ? null : this.#groupLabel(winSeats[0], true),
-      ranked: !this.hasBots,
+      ranked,
       ranking: this.lineup.map((l, i) => ({ key: l.key, name: l.name, rank: rankOf(i), team: this.teams ? TEAM[i % 2] : null, win: winSeats.includes(i), ...stats(i) })).sort((a, b) => a.rank - b.rank),
       forfeit: res.forfeit ?? null,
     };
     this.addLog(draw ? `🤝 ${res.reason}.` : `🏆 Victoire : ${this.results.winnerLabel} — ${res.reason}.`);
-    if (!this.hasBots) {
-      recordMatch({
+    this.effects ??= [];
+    if (ranked) {
+      const match = {
         id: this.id,
         game: e.key,
         roomCode: this.code,
@@ -817,9 +896,16 @@ export class LudoRoom {
             stats: stats(i),
           };
         }),
-      });
+      };
+      this.effects.push(() => recordMatch(match));
     }
-    ludoBus.emit('finished', this, this.results);
+    const results = this.results;
+    this.effects.push(() => ludoBus.emit('finished', this, results));
+  }
+
+  /** Coups joués depuis le début (actions de jeu validées). */
+  playedMoves() {
+    return this.moveCount ?? 0;
   }
 
   #groupLabel(seat, withNames = false) {
@@ -837,7 +923,7 @@ export class LudoRoom {
     if (this.meta?.tournament && !force) fail('Rencontre de tournoi : le résultat est enregistré.');
     if (this.engine.unit === 'side') for (let i = 0; i + 1 < this.seats.length; i += 2) [this.seats[i], this.seats[i + 1]] = [this.seats[i + 1], this.seats[i]];
     this.#reset();
-    this.addLog('🔁 Revanche : les camps sont inversés. Déclarez-vous prêts !');
+    this.addLog(this.engine.unit === 'side' ? '🔁 Retour au salon : les camps sont inversés. Déclarez-vous prêts !' : '🔁 Retour au salon. Déclarez-vous prêts !');
   }
 
   /* ---------- social ---------- */
@@ -864,11 +950,12 @@ export class LudoRoom {
     const msg = clean(text).slice(0, 300);
     if (!msg) return;
     if (Date.now() - m.lastChat < 600) fail('Doucement…');
+    if (repeated(this.chat[ch], m.name, msg)) fail('Message déjà envoyé.');
     // Dessin / quiz : un message qui contient la réponse n'est jamais publié
     if (this.engine.censor?.(this.state, msg)) fail('Ce message contient la réponse : propose-la dans la case « Ta réponse ».');
     m.lastChat = Date.now();
     const list = (this.chat[ch] ??= []);
-    list.push({ id: randomUUID(), at: Date.now(), author: m.name, text: msg, admin: m.role === 'admin' });
+    list.push({ id: randomUUID(), at: Date.now(), author: m.name, text: soften(msg), admin: m.role === 'admin' });
     if (list.length > CHAT_MAX) list.shift();
   }
 
@@ -934,14 +1021,14 @@ export class LudoRoom {
           bot: Boolean(m?.bot),
           standIn: Boolean(m?.standIn),
           ready: Boolean(m && (m.ready || k === this.adminKey)),
-          connected: Boolean(m && (m.bot || m.sockets > 0)),
+          connected: Boolean(m && (m.bot || this.online(m))),
           host: k === this.adminKey,
           team: this.teams ? TEAM[i % 2] : null,
           side: e.unit === 'side' ? i % 2 : null,
         };
       }),
       lineup: this.phase === 'lobby' ? null : this.lineup,
-      spectators: [...this.members.values()].filter((m) => !m.bot && this.seatOf(m.key) < 0).map((m) => ({ key: m.key, name: m.name, connected: m.sockets > 0, host: m.role === 'admin' })),
+      spectators: [...this.members.values()].filter((m) => !m.bot && this.seatOf(m.key) < 0).map((m) => ({ key: m.key, name: m.name, connected: this.online(m), host: m.role === 'admin' })),
       turn: this.phase === 'playing' ? this.#turnInfo() : null,
       clock,
       turnDeadline: this.paused ? null : this.turnDeadline,
@@ -955,6 +1042,8 @@ export class LudoRoom {
       teamTalk: this.teamTalkAllowed,
       log: this.log.slice(-30),
       hasBots: this.hasBots,
+      canHint: this.hasBots && e.unit === 'side' && !e.noBot && e.key !== 'bataille',
+      series: this.series ? { played: this.series.played, draws: this.series.draws, wins: this.series.wins } : null,
     };
   }
 

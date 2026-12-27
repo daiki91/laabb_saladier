@@ -33,7 +33,7 @@ export function useSolo<V extends SoloView>(game: SoloKey) {
     emit('solo:get', { id }).then((r) => {
       const v = (r as unknown as { view?: V }).view;
       if (r.ok && v && v.status === 'playing') setView(v);
-      else localStorage.removeItem(storeKey(game));
+      else if (r.ok || r.error === 'SESSION_NOT_FOUND') localStorage.removeItem(storeKey(game)); // un simple raté du réseau ne perd pas la partie
       setResuming(false);
     });
   }, [game]);

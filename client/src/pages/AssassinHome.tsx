@@ -2,7 +2,7 @@ import { FormEvent, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAdminAuth } from '../auth';
 import Shell from '../components/Shell';
-import { emit, getPseudo, savePseudo, saveToken } from '../socket';
+import { keepKnock, emit, getPseudo, savePseudo, saveToken } from '../socket';
 import { AdminLogin } from './SaladierHome';
 
 export default function AssassinHome() {
@@ -29,6 +29,11 @@ export default function AssassinHome() {
     setBusy(true);
     const r = await emit('assassin:join', { code, name });
     setBusy(false);
+    if (r.waiting) {
+      keepKnock(code, r.knock ?? null);
+      savePseudo(name);
+      return nav(`/a/${code.trim().toUpperCase()}`);
+    }
     if (!r.ok || !r.code || !r.token) return setError({ where: 'join', msg: r.error ?? 'Erreur' });
     saveToken(r.code, r.token);
     savePseudo(name);

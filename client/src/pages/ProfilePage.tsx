@@ -1,11 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getJson } from '../api';
-import { useAdminAuth } from '../auth';
-import Shell from '../components/Shell';
-import { getPseudo, savePseudo } from '../socket';
-import { AdminLogin } from './SaladierHome';
-import { GAME_INFO, fmtDay, type GameKey } from './shared';
+import Shell, { Avatar } from '../components/Shell';
+import { useSession } from '../session';
+import { AvatarPicker } from './AccountPage';
+import { VersusCard } from './StatsPage';
+import { GAME_INFO, fmtDay, fmtDuration, type GameKey } from './shared';
 
 interface Progress {
   xp: number;
@@ -106,7 +106,11 @@ interface Profile {
   database: boolean;
   key: string;
   name: string;
-  total: { played: number; wins: number; losses: number; points: number; winRate: number };
+  account: { publicId: string; avatar: string; registeredAt: string } | null;
+  mine: boolean;
+  hidden: 'amis' | 'prive' | null;
+  streak: { current: number; best: number };
+  total: { played: number; wins: number; losses: number; draws: number; points: number; seconds: number; winRate: number } | null;
   byGame: { game: GameKey; played: number; wins: number; losses: number; points: number }[];
   recent: { id: string; label: string; game: GameKey; roomName: string; finishedAt: string; team: string | null; role: string | null; rank: number | null; result: string; points: number }[];
   partners: { name: string; times: number }[];
@@ -114,10 +118,10 @@ interface Profile {
 
 export default function ProfilePage() {
   const [params, setParams] = useSearchParams();
-  const name = params.get('name') || getPseudo();
+  const { me, ready } = useSession();
+  const name = params.get('name') || me?.pseudo || '';
   const [input, setInput] = useState(name);
   const [p, setP] = useState<Profile | null>(null);
-  const auth = useAdminAuth();
 
   useEffect(() => {
     setInput(name);
@@ -129,18 +133,17 @@ export default function ProfilePage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    savePseudo(input);
     setParams({ name: input.trim() });
   };
 
-  const isMe = name && name.toLowerCase() === getPseudo().toLowerCase();
+  const isMe = Boolean(p?.mine);
 
   return (
     <Shell>
       <div className="page-head">
         <div>
           <h1>Profil</h1>
-          <p className="muted">Tes résultats sur tous les jeux COMLAAB, retrouvés grâce à ton pseudo.</p>
+          <p className="muted">Résultats, succès et dernières parties, tous jeux confondus.</p>
         </div>
         <form className="inline-form" onSubmit={submit}>
           <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Pseudo d’un joueur" maxLength={24} required />
@@ -148,7 +151,7 @@ export default function ProfilePage() {
         </form>
       </div>
 
-      {!name && (
+      {ready && !name && (
         <div className="card">
           <p>Indique ton pseudo (celui que tu utilises dans les parties) pour voir tes statistiques.</p>
         </div>
@@ -157,18 +160,30 @@ export default function ProfilePage() {
       {p && (
         <>
           <section className="profile-head card">
-            <div className="avatar" aria-hidden>
-              {p.name.slice(0, 1).toUpperCase()}
-            </div>
+            <Avatar value={p.account?.avatar ?? (isMe ? me?.avatar : null)} name={p.name} size={72} />
             <div className="grow">
               <h2>{p.name}</h2>
-              <p className="muted small">{isMe ? 'C’est toi !' : 'Joueur COMLAAB'}</p>
+              <p className="muted small">
+                {p.account ? `Membre depuis le ${fmtDay(p.account.registeredAt)}, identifiant ${p.account.publicId}` : isMe && me ? `Invité, identifiant ${me.publicId}` : 'Joueur sans compte'}
+              </p>
             </div>
+            {isMe && (
+              <Link className="btn primary" to="/compte">
+                {me?.kind === 'member' ? 'Gérer mon compte' : 'Conserver ma progression'}
+              </Link>
+            )}
             <Link className="btn light" to={`/historique?player=${encodeURIComponent(p.name)}`}>
-              Ses parties
+              {isMe ? 'Mes parties' : 'Ses parties'}
             </Link>
           </section>
-          <ProgressCard name={p.name} />
+          {isMe && me?.kind === 'guest' && p.total && p.total.played > 0 && (
+            <p className="callout">
+              Tu joues sans compte. <Link to="/compte">Crée un compte</Link> pour ne pas perdre {p.total.played > 1 ? `ces ${p.total.played} parties` : 'cette partie'} si tu changes de navigateur.
+            </p>
+          )}
+          {p.hidden && <p className="empty">{p.hidden === 'amis' ? 'Ce joueur montre ses statistiques à ses amis seulement.' : 'Ce joueur garde ses statistiques pour lui.'}</p>}
+          {isMe && me?.kind === 'guest' && <AvatarPicker me={me} />}
+          {p.total && <><ProgressCard name={p.name} />
           <div className="kpis">
             <div className="kpi">
               <b>{p.total.played}</b>
@@ -189,6 +204,10 @@ export default function ProfilePage() {
             <div className="kpi">
               <b>{p.total.points}</b>
               <span>Points</span>
+            </div>
+            <div className="kpi">
+              <b>{fmtDuration(p.total.seconds)}</b>
+              <span>Temps de jeu</span>
             </div>
           </div>
           <div className="grid-2">
@@ -243,24 +262,11 @@ export default function ProfilePage() {
               </ul>
             </section>
           </div>
+          {!isMe && me && <VersusCard me={me.pseudo} />}
+          </>}
         </>
       )}
 
-      {auth.enabled && (
-        <section className="card account">
-          <h3>Compte administrateur</h3>
-          {auth.user ? (
-            <p>
-              Connecté : <strong>{auth.user.email}</strong> — tu peux créer des salons Saladier et Assassin.{' '}
-              <button className="link-btn" onClick={() => auth.signOut()}>
-                Se déconnecter
-              </button>
-            </p>
-          ) : (
-            <AdminLogin auth={auth} title="Connexion administrateur" subtitle="Un compte est nécessaire pour créer des salons. Les joueurs n'en ont pas besoin." />
-          )}
-        </section>
-      )}
     </Shell>
   );
 }

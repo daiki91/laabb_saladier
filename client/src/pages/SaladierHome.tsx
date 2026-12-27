@@ -1,6 +1,6 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { emit, saveToken, savePseudo } from '../socket';
+import { keepKnock, emit, saveToken, savePseudo } from '../socket';
 import Shell from '../components/Shell';
 import { useAdminAuth } from '../auth';
 
@@ -99,6 +99,11 @@ export default function SaladierHome() {
     setBusy(true);
     const res = await emit('room:join', { code, name });
     setBusy(false);
+    if (res.waiting) {
+      keepKnock(code, res.knock ?? null);
+      savePseudo(name);
+      return nav(`/r/${code.trim().toUpperCase()}`);
+    }
     if (!res.ok || !res.code || !res.token) return setError({ where: 'join', msg: res.error ?? 'Erreur' });
     saveToken(res.code, res.token);
     savePseudo(name);
@@ -113,7 +118,7 @@ export default function SaladierHome() {
           <span className="eyebrow">Jeux COMLAAB · Devinettes en binômes</span>
           <h1>Saladier</h1>
           <p>
-            Chacun glisse 3 mots dans le saladier. Le jeu forme les binômes, l'un fait deviner, l'autre devine.
+            Chacun glisse quelques mots dans le saladier. Le jeu forme les binômes, l'un fait deviner, l'autre devine.
             Manche 1 avec des mots, manche 2 en mime.
           </p>
         </div>

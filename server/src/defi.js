@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { defiRooms, newCode } from './registry.js';
 import { GameError, normalize } from './game.js';
-import { recordMatch } from './matches.js';
+import { SavedRoom } from './saved-room.js';
 import { ENGINES, MINI_KEYS } from './minigames.js';
 
 /*
@@ -29,17 +29,16 @@ const TURN_MODES = new Set(['memoire:duel', 'memoire:coop', 'pendu:coop']);
 const DEFAULT_LIMIT = 600; // 10 min maximum par manche si le jeu n'a pas de chrono
 const CHAT_MAX = 120;
 
-export class DefiRoom {
-  constructor({ name, adminName, adminUser = null, settings = {} }) {
+export class DefiRoom extends SavedRoom {
+  constructor({ name, adminName, adminUser = null, settings = {}, code = null, restore = null, live = false }) {
+    super();
     this.kind = 'defi';
-    this.code = newCode();
+    if (restore) return void this.hydrate(restore, live);
+    this.code = code ?? newCode(); // `code` : le salon change de jeu et garde son code
     this.name = clean(name).slice(0, 40) || 'Défi mini-jeux';
     this.adminUser = adminUser;
     this.settings = { game: 'motmystere', mode: 'duel', maxPlayers: 8, options: {} };
     this.members = new Map();
-    this.sockets = new Set();
-    this.timer = null;
-    this.onChange = () => {};
     this.lastActivity = Date.now();
     this.phase = 'lobby';
     this.updateSettings(settings);
@@ -57,8 +56,7 @@ export class DefiRoom {
   }
 
   #reset() {
-    clearTimeout(this.timer);
-    this.timer = null;
+    this.disarm();
     this.id = randomUUID();
     this.phase = 'lobby';
     this.order = [];
@@ -131,14 +129,14 @@ export class DefiRoom {
     return m;
   }
 
-  transferHost(key) {
+  transferHost(key, auto = false) {
     const m = this.members.get(key);
     if (!m || m.key === this.adminKey) fail('Joueur introuvable.');
     const old = this.members.get(this.adminKey);
     if (old) old.role = 'player';
     m.role = 'admin';
     this.adminKey = m.key;
-    this.addLog(`👑 ${m.name} est maintenant l’hôte.`);
+    this.addLog(`👑 ${m.name} est maintenant l’hôte${auto ? ' (l’hôte précédent est parti)' : ''}.`);
   }
 
   setReady(key, ready) {
@@ -181,13 +179,22 @@ export class DefiRoom {
     }
     this.phase = 'playing';
     const limit = engine.timeLimit(o) ?? DEFAULT_LIMIT;
-    this.endsAt = this.startedAt + limit * 1000;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => {
-      this.#timeUp();
-      this.onChange();
-    }, limit * 1000 + 100);
+    this.arm(limit, 'limite');
     this.addLog(`C’est parti : ${engine.label}, ${this.modeLabel}, ${players.length} joueurs.`);
+  }
+
+  onDue() {
+    this.#timeUp();
+  }
+  /** Le temps de la coupure n'est compté à personne. */
+  thaw() {
+    if (!this.frozen) return;
+    const before = this.endsAt;
+    const left = this.frozen.left;
+    super.thaw();
+    const lost = before === null ? Date.now() - (this.startedAt + this.timerTotal * 1000 - left) : 0;
+    this.startedAt += lost;
+    for (const r of [...this.runs.values(), this.shared]) if (r?.finishedAt) r.finishedAt += lost;
   }
 
   get modeLabel() {
@@ -289,9 +296,7 @@ export class DefiRoom {
 
   #finish() {
     if (this.phase !== 'playing') return;
-    clearTimeout(this.timer);
-    this.timer = null;
-    this.endsAt = null;
+    this.disarm();
     this.phase = 'finished';
     const engine = ENGINES[this.settings.game];
     const coop = this.settings.mode === 'coop';
@@ -331,7 +336,7 @@ export class DefiRoom {
         ? `🏁 ${this.results.won ? 'Mission réussie' : 'Mission ratée'} : ${this.results.team} points d’équipe.`
         : `🏁 Victoire de ${winners.map((k) => this.nameOf(k)).join(' & ') || 'personne'} !`,
     );
-    recordMatch({
+    this.record({
       id: this.id,
       game: 'defi',
       roomCode: this.code,
@@ -402,7 +407,7 @@ export class DefiRoom {
       endsAt: this.endsAt,
       hostKey: this.adminKey,
       hostName: this.nameOf(this.adminKey),
-      players: [...this.members.values()].map((m) => ({ key: m.key, name: m.name, host: m.role === 'admin', connected: m.sockets > 0, spectator: this.phase === 'lobby' ? m.role === 'spectator' : !m.inGame, ready: m.ready })),
+      players: [...this.members.values()].map((m) => ({ key: m.key, name: m.name, host: m.role === 'admin', connected: this.isOnline(m), spectator: this.phase === 'lobby' ? m.role === 'spectator' : !m.inGame, ready: m.ready })),
       turn: this.phase === 'playing' && this.turnBased ? { key: this.turnKey, name: this.nameOf(this.turnKey) } : null,
       // Course : progression des autres, sans aucune lettre ni carte
       progress:
@@ -447,7 +452,7 @@ setInterval(() => {
   const limit = Date.now() - 12 * 3600_000;
   for (const [code, room] of defiRooms) {
     if (room.sockets.size === 0 && room.lastActivity < limit) {
-      clearTimeout(room.timer);
+      room.dispose();
       defiRooms.delete(code);
     }
   }

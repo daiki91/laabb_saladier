@@ -1,8 +1,7 @@
 import { randomUUID, randomInt } from 'node:crypto';
 import { assassinRooms, newCode } from './registry.js';
 import { GameError, normalize } from './game.js';
-import { recordMatch } from './matches.js';
-import * as db from './db.js';
+import { SavedRoom } from './saved-room.js';
 
 /*
  * ASSASSIN — jeu de déduction sociale.
@@ -48,19 +47,18 @@ export const PHASES = {
   finished: 'Partie terminée',
 };
 
-export class AssassinRoom {
-  constructor({ name, adminName, adminUser = null, settings = {} }) {
+export class AssassinRoom extends SavedRoom {
+  constructor({ name, adminName, adminUser = null, settings = {}, code = null, restore = null, live = false }) {
+    super();
     this.kind = 'assassin';
-    this.code = newCode();
+    if (restore) return void this.hydrate(restore, live);
+    this.code = code ?? newCode(); // `code` : le salon change de jeu et garde son code
     this.name = clean(name).slice(0, 40) || 'Partie d’Assassin';
     this.adminUser = adminUser;
     // mode « table » : tout le monde dans la même pièce, l'admin recense les morts (version d'origine)
     // mode « online » : partie à distance, la nuit se joue dans l'appli, l'hôte joue aussi
     this.settings = { mode: 'table', assassins: 1, roundSeconds: 300, discussionSeconds: 120, voteSeconds: 60, revealOnVote: true, medecin: false, detective: false };
     this.members = new Map();
-    this.sockets = new Set();
-    this.timer = null;
-    this.onChange = () => {};
     this.lastActivity = Date.now();
     this.updateSettings(settings);
     const admin = this.#newMember(adminName, 'admin');
@@ -69,7 +67,7 @@ export class AssassinRoom {
   }
 
   #reset() {
-    clearTimeout(this.timer);
+    this.disarm();
     this.id = randomUUID();
     this.phase = 'lobby';
     this.round = 0;
@@ -145,12 +143,26 @@ export class AssassinRoom {
   }
 
   kick(key) {
-    if (this.phase !== 'lobby') fail('On ne peut retirer un joueur qu’en salle d’attente.');
+    if (this.phase !== 'lobby' && this.phase !== 'finished') fail('On ne peut retirer un joueur qu’entre deux parties.');
     const m = this.members.get(key);
     if (!m || m.role === 'admin') fail('Joueur introuvable.');
     this.members.delete(key);
     this.addLog(`${m.name} a été retiré du salon.`);
     return m;
+  }
+
+  /** Autour d'une table, l'administrateur ne joue pas : en pleine partie, le rôle va à un mort ou à un spectateur. */
+  canHost(m) {
+    return this.online || this.phase === 'lobby' || this.phase === 'finished' || !this.roles.has(m.key) || !m.alive;
+  }
+  transferHost(key, auto = false) {
+    const m = this.members.get(key);
+    if (!m || key === this.adminKey) fail('Joueur introuvable.');
+    const old = this.members.get(this.adminKey);
+    if (old) old.role = this.phase === 'lobby' || this.roles.has(old.key) ? 'player' : 'spectator';
+    m.role = 'admin';
+    this.adminKey = key;
+    this.addLog(`👑 ${m.name} est maintenant l’hôte${auto ? ' (l’hôte précédent est parti)' : ''}.`);
   }
 
   setReady(key, ready) {
@@ -185,23 +197,19 @@ export class AssassinRoom {
 
   /* ---------- chronomètre (source de vérité côté serveur) ---------- */
 
-  #arm(seconds, then) {
-    clearTimeout(this.timer);
-    this.endsAt = Date.now() + seconds * 1000;
-    this.timer = setTimeout(() => {
-      try {
-        then();
-      } catch (err) {
-        console.error('[assassin]', err);
-      }
-      this.onChange();
-    }, seconds * 1000 + 50);
-  }
-
-  #disarm() {
-    clearTimeout(this.timer);
-    this.timer = null;
-    this.endsAt = null;
+  onDue(step, data) {
+    switch (step) {
+      case 'manche': // data : la phase d'où l'on vient
+        return this.phase === data && this.startRound();
+      case 'aube':
+        return this.#resolveNight();
+      case 'recensement':
+        return this.#toCensus();
+      case 'vote':
+        return this.#toVote();
+      case 'verdict':
+        return this.#closeVote();
+    }
   }
 
   /* ---------- déroulement ---------- */
@@ -215,7 +223,7 @@ export class AssassinRoom {
     const order = shuffle(players.map((p) => p.key));
     const specials = this.online ? [this.settings.medecin && 'medecin', this.settings.detective && 'detective'].filter(Boolean) : [];
     this.roles = new Map(order.map((k, i) => [k, i < n ? 'assassin' : specials[i - n] ?? 'civil']));
-    for (const [k, role] of this.roles) db.write('INSERT INTO assassin_roles (game_id, name_key, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [this.id, k, role]);
+    for (const [k, role] of this.roles) this.later('INSERT INTO assassin_roles (game_id, name_key, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [this.id, k, role]);
     for (const p of players) {
       p.alive = true;
       p.seenRole = false;
@@ -224,7 +232,7 @@ export class AssassinRoom {
     this.phase = 'roles';
     this.#snapshot();
     this.addLog(`La partie commence : ${players.length} joueurs, ${n} assassin${n > 1 ? 's' : ''} parmi eux${specials.length ? ` (+ ${specials.map((r) => (r === 'medecin' ? 'un médecin' : 'un détective')).join(' et ')})` : ''}.`);
-    if (this.online) this.#arm(ROLES_AUTO_SECONDS, () => this.phase === 'roles' && this.startRound());
+    if (this.online) this.arm(ROLES_AUTO_SECONDS, 'manche', 'roles');
   }
 
   seenRole(key) {
@@ -246,8 +254,8 @@ export class AssassinRoom {
     this.readyVote = new Set();
     if (this.online) {
       this.night = { kills: new Map(), protect: null, inspect: null };
-      this.#arm(this.settings.roundSeconds, () => this.#resolveNight());
-    } else this.#arm(this.settings.roundSeconds, () => this.#toCensus());
+      this.arm(this.settings.roundSeconds, 'aube');
+    } else this.arm(this.settings.roundSeconds, 'recensement');
     this.addLog(`Manche ${this.round} : la nuit tombe… les assassins passent à l’action.`);
   }
 
@@ -305,12 +313,12 @@ export class AssassinRoom {
       alive('assassin').every((a) => this.night.kills.has(a.key)) &&
       (alive('medecin').length === 0 || this.night.protect) &&
       (alive('detective').length === 0 || this.night.inspect);
-    if (done) this.#arm(2, () => this.#resolveNight()); // court délai : ne trahit pas qui a fini
+    if (done) this.arm(2, 'aube'); // court délai : ne trahit pas qui a fini
   }
 
   #resolveNight() {
     if (this.phase !== 'elimination' || !this.night) return;
-    this.#disarm();
+    this.disarm();
     const tally = new Map();
     for (const t of this.night.kills.values()) tally.set(t, (tally.get(t) ?? 0) + 1);
     const max = Math.max(0, ...tally.values());
@@ -323,7 +331,7 @@ export class AssassinRoom {
       m.alive = false;
       this.deathsThisRound.push(victim);
       this.eliminations.push({ key: victim, round: this.round, cause: 'kill' });
-      db.write('INSERT INTO assassin_eliminations (game_id, round, name_key, cause) VALUES ($1, $2, $3, $4)', [this.id, this.round, victim, 'kill']);
+      this.later('INSERT INTO assassin_eliminations (game_id, round, name_key, cause) VALUES ($1, $2, $3, $4)', [this.id, this.round, victim, 'kill']);
       this.addLog(`☀ Au petit matin, ${m.name} est retrouvé mort.`);
     } else this.addLog('☀ Au petit matin… personne n’est mort cette nuit.');
     this.morning = { round: this.round, victim: victim && !saved ? this.members.get(victim).name : null };
@@ -332,7 +340,7 @@ export class AssassinRoom {
     if (this.#checkVictory()) return;
     this.phase = 'discussion';
     this.readyVote = new Set();
-    this.#arm(this.settings.discussionSeconds, () => this.#toVote());
+    this.arm(this.settings.discussionSeconds, 'vote');
   }
 
   /** En ligne : « Prêt à voter » ; la majorité des vivants ouvre le vote. */
@@ -398,7 +406,7 @@ export class AssassinRoom {
 
   #toCensus() {
     if (this.phase !== 'elimination') return;
-    this.#disarm();
+    this.disarm();
     this.phase = 'census';
     this.addLog('Temps écoulé : recensement des morts.');
   }
@@ -419,7 +427,7 @@ export class AssassinRoom {
     m.alive = false;
     this.deathsThisRound.push(key);
     this.eliminations.push({ key, round: this.round, cause: 'kill' });
-    db.write('INSERT INTO assassin_eliminations (game_id, round, name_key, cause) VALUES ($1, $2, $3, $4)', [this.id, this.round, key, 'kill']);
+    this.later('INSERT INTO assassin_eliminations (game_id, round, name_key, cause) VALUES ($1, $2, $3, $4)', [this.id, this.round, key, 'kill']);
     this.addLog(`☠ ${m.name} a été retrouvé mort.`);
   }
 
@@ -432,27 +440,27 @@ export class AssassinRoom {
     m.alive = true;
     this.deathsThisRound = this.deathsThisRound.filter((k) => k !== key);
     this.eliminations = this.eliminations.filter((e) => !(e.key === key && e.round === this.round && e.cause === 'kill'));
-    db.write(`DELETE FROM assassin_eliminations WHERE game_id = $1 AND round = $2 AND name_key = $3 AND cause = 'kill'`, [this.id, this.round, key]);
+    this.later(`DELETE FROM assassin_eliminations WHERE game_id = $1 AND round = $2 AND name_key = $3 AND cause = 'kill'`, [this.id, this.round, key]);
     this.addLog(`Correction : ${m.name} est finalement vivant.`);
   }
 
   startDiscussion() {
     if (this.online) fail('En ligne, la nuit se joue dans l’appli : rien à recenser.');
     if (this.phase !== 'census' && this.phase !== 'elimination') fail('Termine d’abord le recensement.');
-    this.#disarm();
+    this.disarm();
     this.#snapshot();
     if (this.#checkVictory()) return;
     this.phase = 'discussion';
-    this.#arm(this.settings.discussionSeconds, () => this.#toVote());
+    this.arm(this.settings.discussionSeconds, 'vote');
     this.addLog('Discussion : partagez vos soupçons.');
   }
 
   #toVote() {
     if (this.phase !== 'discussion') return;
-    this.#disarm();
+    this.disarm();
     this.phase = 'vote';
     this.votes = new Map();
-    this.#arm(this.settings.voteSeconds, () => this.#closeVote());
+    this.arm(this.settings.voteSeconds, 'verdict');
     this.addLog('Vote : désignez la personne que vous soupçonnez.');
   }
 
@@ -480,11 +488,11 @@ export class AssassinRoom {
 
   #closeVote() {
     if (this.phase !== 'vote') return;
-    this.#disarm();
+    this.disarm();
     const tally = new Map();
     for (const [voter, target] of this.votes) {
       tally.set(target, (tally.get(target) ?? 0) + 1);
-      db.write('INSERT INTO assassin_votes (game_id, round, voter_key, target_key) VALUES ($1, $2, $3, $4)', [this.id, this.round, voter, target]);
+      this.later('INSERT INTO assassin_votes (game_id, round, voter_key, target_key) VALUES ($1, $2, $3, $4)', [this.id, this.round, voter, target]);
     }
     const sorted = [...tally.entries()].sort((a, b) => b[1] - a[1]);
     const top = sorted[0];
@@ -502,7 +510,7 @@ export class AssassinRoom {
       const m = this.members.get(top[0]);
       m.alive = false;
       this.eliminations.push({ key: m.key, round: this.round, cause: 'vote' });
-      db.write('INSERT INTO assassin_eliminations (game_id, round, name_key, cause) VALUES ($1, $2, $3, $4)', [this.id, this.round, m.key, 'vote']);
+      this.later('INSERT INTO assassin_eliminations (game_id, round, name_key, cause) VALUES ($1, $2, $3, $4)', [this.id, this.round, m.key, 'vote']);
       this.verdict.eliminated = { key: m.key, name: m.name };
       if (this.settings.revealOnVote) {
         this.revealed.set(m.key, this.roles.get(m.key));
@@ -514,7 +522,7 @@ export class AssassinRoom {
     }
     this.phase = 'verdict';
     this.#snapshot();
-    if (!this.#checkVictory() && this.online) this.#arm(VERDICT_SECONDS, () => this.phase === 'verdict' && this.startRound());
+    if (!this.#checkVictory() && this.online) this.arm(VERDICT_SECONDS, 'manche', 'verdict');
   }
 
   /* ---------- victoire ---------- */
@@ -545,7 +553,7 @@ export class AssassinRoom {
   finish(winner = null, reason = 'Partie arrêtée par l’administrateur.') {
     if (this.phase === 'lobby') fail('La partie n’a pas commencé.');
     if (this.phase === 'finished') return;
-    this.#disarm();
+    this.disarm();
     this.phase = 'finished';
     this.winner = winner;
     this.finishReason = reason;
@@ -579,7 +587,7 @@ export class AssassinRoom {
       prev = p.points;
       p.rank = rank;
     });
-    recordMatch({
+    this.record({
       id: this.id,
       game: 'assassin',
       roomCode: this.code,
@@ -619,7 +627,7 @@ export class AssassinRoom {
         name: m.name,
         host: m.role === 'admin',
         readyVote: this.phase === 'discussion' && this.online ? this.readyVote.has(m.key) : undefined,
-        connected: m.sockets > 0,
+        connected: this.isOnline(m),
         spectator: m.role === 'spectator' || (this.phase !== 'lobby' && !inGame(m)),
         ready: m.ready,
         seenRole: m.seenRole,
@@ -719,7 +727,7 @@ setInterval(() => {
   const limit = Date.now() - 12 * 3600_000;
   for (const [code, room] of assassinRooms) {
     if (room.sockets.size === 0 && room.lastActivity < limit) {
-      clearTimeout(room.timer);
+      room.dispose();
       assassinRooms.delete(code);
     }
   }

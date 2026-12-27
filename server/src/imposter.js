@@ -1,7 +1,7 @@
 import { randomUUID, randomInt } from 'node:crypto';
 import { imposterRooms, newCode } from './registry.js';
 import { GameError, normalize } from './game.js';
-import { recordMatch } from './matches.js';
+import { SavedRoom } from './saved-room.js';
 import { pairsOf, CATEGORY_LIST, WORD_CATEGORIES } from './imposter-words.js';
 
 /*
@@ -93,10 +93,12 @@ export const PHASES = {
   finished: 'Partie terminée',
 };
 
-export class ImposterRoom {
-  constructor({ name, adminName, adminUser = null, settings = {} }) {
+export class ImposterRoom extends SavedRoom {
+  constructor({ name, adminName, adminUser = null, settings = {}, code = null, restore = null, live = false }) {
+    super();
     this.kind = 'imposteur';
-    this.code = newCode();
+    if (restore) return void this.hydrate(restore, live);
+    this.code = code ?? newCode(); // `code` : le salon change de jeu et garde son code
     this.name = clean(name).slice(0, 40) || 'Partie de L’Imposteur';
     this.adminUser = adminUser;
     this.settings = {
@@ -116,10 +118,7 @@ export class ImposterRoom {
       autoReplay: false,
     };
     this.members = new Map();
-    this.sockets = new Set();
-    this.timer = null;
     this.usedPairs = new Set();
-    this.onChange = () => {};
     this.lastActivity = Date.now();
     this.phase = 'lobby';
     this.updateSettings(settings);
@@ -129,8 +128,7 @@ export class ImposterRoom {
   }
 
   #reset() {
-    clearTimeout(this.timer);
-    this.timer = null;
+    this.disarm();
     this.id = randomUUID();
     this.phase = 'lobby';
     this.roles = new Map(); // key -> { camp: 'civil' | 'imposteur', kind: 'word' | 'blank', word: string | null }  (SECRET)
@@ -235,15 +233,15 @@ export class ImposterRoom {
   }
 
   /** L'hôte passe la main (utile s'il doit partir). */
-  transferHost(key) {
+  transferHost(key, auto = false) {
     const m = this.members.get(key);
     if (!m || m.role === 'admin') fail('Joueur introuvable.');
-    if (m.role === 'spectator' && this.phase === 'lobby') fail('Choisis un joueur du salon.');
+    if (m.role === 'spectator' && this.phase === 'lobby' && !auto) fail('Choisis un joueur du salon.');
     const old = this.members.get(this.adminKey);
     if (old) old.role = this.inGame(old.key) || this.phase === 'lobby' ? 'player' : 'spectator';
     m.role = 'admin';
     this.adminKey = m.key;
-    this.addLog(`👑 ${m.name} est maintenant l’hôte du salon.`);
+    this.addLog(`👑 ${m.name} est maintenant l’hôte du salon${auto ? ' (l’hôte précédent est parti)' : ''}.`);
   }
 
   setReady(key, ready) {
@@ -284,26 +282,36 @@ export class ImposterRoom {
 
   /* ---------- chronomètre (source de vérité côté serveur) ---------- */
 
-  #arm(seconds, then) {
-    clearTimeout(this.timer);
-    this.timerTotal = seconds;
-    this.endsAt = Date.now() + seconds * 1000;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      try {
-        then();
-      } catch (err) {
-        console.error('[imposteur]', err);
-      }
-      this.onChange();
-    }, seconds * 1000 + 50);
-  }
-
-  #disarm() {
-    clearTimeout(this.timer);
-    this.timer = null;
-    this.endsAt = null;
-    this.timerTotal = null;
+  onDue(step, data) {
+    switch (step) {
+      case 'indices':
+        return this.#startClues();
+      case 'vote':
+        return this.#toVote();
+      case 'verdict':
+        return this.#closeVote();
+      case 'silence': // data : le joueur qui devait donner son indice
+        if (this.currentKey !== data) return;
+        this.clues.push({ cycle: this.cycle, round: this.turn.round, key: data, name: this.nameOf(data), text: '', skipped: true, at: Date.now() });
+        this.addLog(`⏱ ${this.nameOf(data)} n’a pas donné d’indice à temps.`);
+        return this.#advance();
+      case 'devinette':
+        if (this.phase !== 'guess') return;
+        this.guessUsed.add(data);
+        this.guesses.push({ key: data, name: this.nameOf(data), text: '', correct: false, at: Date.now(), last: true });
+        this.addLog(`⏱ ${this.nameOf(data)} n’a rien proposé.`);
+        this.guessing = null;
+        return this.#afterVerdict();
+      case 'rejouer':
+        if (this.phase !== 'finished') return;
+        this.#reset();
+        try {
+          this.start();
+          this.addLog('🔁 Nouvelle partie lancée automatiquement.');
+        } catch (err) {
+          this.addLog(`🔁 Rejouer : ${err.message}`);
+        }
+    }
   }
 
   /* ---------- déroulement ---------- */
@@ -355,7 +363,7 @@ export class ImposterRoom {
     }
     this.startedAt = new Date();
     this.phase = 'reveal';
-    this.#arm(REVEAL_SECONDS, () => this.#startClues());
+    this.arm(REVEAL_SECONDS, 'indices');
     const cat = WORD_CATEGORIES[category]?.label;
     this.addLog(`La partie commence : ${n} joueurs, ${k} imposteur${k > 1 ? 's' : ''} parmi vous${cat && this.settings.category !== 'all' ? ` · thème ${cat}` : ''}.`);
   }
@@ -370,7 +378,7 @@ export class ImposterRoom {
 
   #startClues() {
     if (this.phase === 'finished') return;
-    this.#disarm();
+    this.disarm();
     this.cycle++;
     this.phase = 'clues';
     this.verdict = null;
@@ -395,12 +403,7 @@ export class ImposterRoom {
     while (this.turn.index < this.turn.queue.length && !this.members.get(this.turn.queue[this.turn.index])?.alive) this.turn.index++;
     if (this.turn.index >= this.turn.queue.length) return this.#nextRound();
     const key = this.currentKey;
-    this.#arm(this.settings.clueSeconds, () => {
-      if (this.currentKey !== key) return;
-      this.clues.push({ cycle: this.cycle, round: this.turn.round, key, name: this.nameOf(key), text: '', skipped: true, at: Date.now() });
-      this.addLog(`⏱ ${this.nameOf(key)} n’a pas donné d’indice à temps.`);
-      this.#advance();
-    });
+    this.arm(this.settings.clueSeconds, 'silence', key);
   }
 
   #advance() {
@@ -432,12 +435,12 @@ export class ImposterRoom {
   }
 
   #toDiscussion() {
-    this.#disarm();
+    this.disarm();
     this.turn = null;
     if (this.settings.discussionSeconds === 0) return this.#toVote();
     this.phase = 'discussion';
     this.readyVote = new Set();
-    this.#arm(this.settings.discussionSeconds, () => this.#toVote());
+    this.arm(this.settings.discussionSeconds, 'vote');
     this.addLog('Discussion : qui vous semble suspect ?');
   }
 
@@ -459,11 +462,11 @@ export class ImposterRoom {
   }
 
   #toVote(candidates = null) {
-    this.#disarm();
+    this.disarm();
     this.phase = 'vote';
     this.votes = new Map();
     this.revote = candidates;
-    this.#arm(this.settings.voteSeconds, () => this.#closeVote());
+    this.arm(this.settings.voteSeconds, 'verdict');
     if (!candidates) this.addLog('Vote : désignez l’imposteur. Micros coupés !');
   }
 
@@ -487,7 +490,7 @@ export class ImposterRoom {
 
   #closeVote() {
     if (this.phase !== 'vote') return;
-    this.#disarm();
+    this.disarm();
     const tally = new Map();
     for (const t of this.votes.values()) tally.set(t, (tally.get(t) ?? 0) + 1);
     const sorted = [...tally.entries()].sort((a, b) => b[1] - a[1]);
@@ -545,14 +548,7 @@ export class ImposterRoom {
     if (r.camp === 'imposteur' && r.kind === 'blank' && !this.guessUsed.has(key)) {
       this.phase = 'guess';
       this.guessing = key;
-      this.#arm(GUESS_SECONDS, () => {
-        if (this.phase !== 'guess') return;
-        this.guessUsed.add(key);
-        this.guesses.push({ key, name: this.nameOf(key), text: '', correct: false, at: Date.now(), last: true });
-        this.addLog(`⏱ ${this.nameOf(key)} n’a rien proposé.`);
-        this.guessing = null;
-        this.#afterVerdict();
-      });
+      this.arm(GUESS_SECONDS, 'devinette', key);
       this.addLog(`🎯 ${this.nameOf(key)} a une dernière chance : deviner le mot principal.`);
       return;
     }
@@ -563,7 +559,7 @@ export class ImposterRoom {
     this.guessing = null;
     if (this.#checkVictory()) return;
     this.phase = 'verdict';
-    this.#arm(VERDICT_SECONDS, () => this.#startClues());
+    this.arm(VERDICT_SECONDS, 'indices');
   }
 
   /** L'hôte passe le verdict sans attendre. */
@@ -625,7 +621,7 @@ export class ImposterRoom {
   finish(winner = null, reason = 'Partie arrêtée par l’hôte.') {
     if (this.phase === 'lobby') fail('La partie n’a pas commencé.');
     if (this.phase === 'finished') return;
-    this.#disarm();
+    this.disarm();
     this.phase = 'finished';
     this.turn = null;
     this.guessing = null;
@@ -637,16 +633,7 @@ export class ImposterRoom {
     );
     this.#record();
     if (this.settings.autoReplay && winner) {
-      this.#arm(REPLAY_SECONDS, () => {
-        if (this.phase !== 'finished') return;
-        this.#reset();
-        try {
-          this.start();
-          this.addLog('🔁 Nouvelle partie lancée automatiquement.');
-        } catch (err) {
-          this.addLog(`🔁 Rejouer : ${err.message}`);
-        }
-      });
+      this.arm(REPLAY_SECONDS, 'rejouer');
     }
   }
 
@@ -683,7 +670,7 @@ export class ImposterRoom {
       prev = p.points;
       p.rank = rank;
     });
-    recordMatch({
+    this.record({
       id: this.id,
       game: 'imposteur',
       roomCode: this.code,
@@ -786,7 +773,7 @@ export class ImposterRoom {
         key: m.key,
         name: m.name,
         host: m.role === 'admin',
-        connected: m.sockets > 0,
+        connected: this.isOnline(m),
         spectator: this.phase === 'lobby' ? m.role === 'spectator' : !this.inGame(m.key),
         ready: m.ready,
         seen: m.seen,
@@ -871,7 +858,7 @@ setInterval(() => {
   const limit = Date.now() - 12 * 3600_000;
   for (const [code, room] of imposterRooms) {
     if (room.sockets.size === 0 && room.lastActivity < limit) {
-      clearTimeout(room.timer);
+      room.dispose();
       imposterRooms.delete(code);
     }
   }

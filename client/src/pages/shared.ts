@@ -1,8 +1,8 @@
 /** Jeux de société : salons multijoueurs en temps réel. */
 export type SocialKey = 'saladier' | 'assassin' | 'loupgarou' | 'imposteur' | 'pression' | 'defi' | 'ludo' | 'soiree';
 /** Ludothèque : jeux de société classiques, dans un salon commun (/j/CODE). */
-export type LudoKey = 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos' | 'backgammon' | 'chevaux' | 'scrabble' | 'couleurs' | 'rami' | 'rummikub' | 'dessin' | 'quiz';
-export const LUDO_KEYS: LudoKey[] = ['echecs', 'dames', 'puissance4', 'bataille', 'backgammon', 'chevaux', 'scrabble', 'dominos', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
+export type LudoKey = 'echecs' | 'dames' | 'puissance4' | 'morpion' | 'othello' | 'gomoku' | 'bataille' | 'dominos' | 'backgammon' | 'chevaux' | 'scrabble' | 'couleurs' | 'rami' | 'rummikub' | 'dessin' | 'quiz';
+export const LUDO_KEYS: LudoKey[] = ['echecs', 'dames', 'puissance4', 'morpion', 'othello', 'gomoku', 'bataille', 'backgammon', 'chevaux', 'scrabble', 'dominos', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
 /** Événements : tournois et soirées (enregistrés dans l'historique). */
 export type EventKey = 'tournoi' | 'soiree';
 export const isLudo = (g: string): g is LudoKey => (LUDO_KEYS as string[]).includes(g);
@@ -26,6 +26,9 @@ export const GAME_PATH: Record<GameKey, string> = {
   echecs: '/ludotheque#echecs',
   dames: '/ludotheque#dames',
   puissance4: '/ludotheque#puissance4',
+  morpion: '/ludotheque#morpion',
+  othello: '/ludotheque#othello',
+  gomoku: '/ludotheque#gomoku',
   bataille: '/ludotheque#bataille',
   dominos: '/ludotheque#dominos',
   backgammon: '/ludotheque#backgammon',
@@ -114,7 +117,10 @@ export const GAME_INFO: Record<GameKey, { name: string; icon: string; badge: str
   },
   echecs: { name: 'Échecs', icon: '♟️', badge: 'Stratégie', tagline: 'Le roi des jeux de stratégie : mat, pat, roque et pendule.', players: '2 joueurs ou 2 contre 2 (consultation) · 1 à 30 min · ELO' },
   dames: { name: 'Dames', icon: '⚪', badge: 'Stratégie', tagline: 'Prises obligatoires, rafles et dames volantes.', players: '2 joueurs ou 2 contre 2 · internationale, brésilienne, anglaise' },
+  morpion: { name: 'Morpion', icon: '⭕', badge: 'Alignement', tagline: 'Croix ou ronds, trois à la suite.', players: '2 joueurs · classique, 5 × 5 ou glissant' },
   puissance4: { name: 'Puissance 4', icon: '🔴', badge: 'Affrontement', tagline: 'Aligne quatre jetons avant ton adversaire.', players: '2 joueurs ou 2 contre 2 · grille 7×6 ou personnalisée' },
+  othello: { name: 'Othello', icon: '⚫', badge: 'Stratégie', tagline: 'Encadre les pions adverses pour les retourner.', players: '2 joueurs ou 2 contre 2 · IA à trois niveaux' },
+  gomoku: { name: 'Gomoku', icon: '✳️', badge: 'Alignement', tagline: 'Aligne cinq pierres avant ton adversaire.', players: '2 joueurs ou 2 contre 2 · classique ou avancé' },
   bataille: { name: 'Bataille navale', icon: '🚢', badge: 'Affrontement', tagline: 'Place ta flotte en secret et coule celle de l’adversaire.', players: '2 joueurs ou 2 contre 2 (flotte commune) · grille 8 à 12' },
   dominos: { name: 'Dominos', icon: '🁫', badge: 'Plateau', tagline: 'Pose tes dominos, bloque les autres, marque leurs points.', players: '2 à 4 joueurs · chacun pour soi ou 2 contre 2' },
   backgammon: { name: 'Backgammon', icon: '🎲', badge: 'Plateau', tagline: 'Deux dés, quinze pions : rentre-les tous avant l’adversaire.', players: '2 joueurs · match en 1, 3, 5 ou 7 points · pendule' },

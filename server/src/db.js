@@ -13,24 +13,45 @@ const pool = enabled
 // Neon ferme les connexions inactives : on évite que cela fasse planter le serveur.
 pool?.on('error', (err) => console.error('[db] connexion perdue :', err.message));
 
+/** Connexion directe (hors pooler), nécessaire à LISTEN. Neon : même hôte sans « -pooler ». */
+export function directClient() {
+  const direct = fix(process.env.DATABASE_URL_UNPOOLED) || url.replace(/-pooler(?=\.)/, '');
+  return new pg.Client({ connectionString: direct, connectionTimeoutMillis: 10_000, keepAlive: true });
+}
+
 export async function migrate() {
   if (!pool) {
     console.warn('[db] DATABASE_URL absente : le jeu fonctionne, mais rien n\'est enregistré (historique perdu au redémarrage).');
     return;
   }
-  const sql = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
+  // Chemins écrits en toutes lettres : Vercel n'embarque que les fichiers qu'il peut repérer dans le code.
+  const base = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
+  const joueurs = readFileSync(new URL('./schema-joueurs.sql', import.meta.url), 'utf8');
+  // Verrou : deux instances qui démarrent ensemble ne migrent pas en parallèle (libéré à la fin de la transaction).
+  const sql = `BEGIN; SELECT pg_advisory_xact_lock(727274); ${base}\n${joueurs}; COMMIT;`;
   // Les migrations passent par la connexion directe (non poolée) quand elle est fournie.
   const direct = fix(process.env.DATABASE_URL_UNPOOLED);
   if (direct) {
     const client = new pg.Client({ connectionString: direct, connectionTimeoutMillis: 10_000 });
     await client.connect();
     try {
-      await client.query(sql);
+      await client.query(sql).catch(async (err) => {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      });
     } finally {
       await client.end();
     }
   } else {
-    await pool.query(sql);
+    const client = await pool.connect();
+    try {
+      await client.query(sql);
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   }
   console.log('[db] Base Neon prête.');
 }

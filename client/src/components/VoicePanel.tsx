@@ -11,7 +11,7 @@ export default function VoicePanel({ me }: { me?: string }) {
   const [showVol, setShowVol] = useState<string | null>(null);
 
   // Quitter la page du salon = quitter le vocal
-  useEffect(() => () => voice.leave(), []);
+  useEffect(() => () => voice.leavePage(), []);
 
   const joined = v.wanted;
   const others = v.roster.filter((n) => n !== me);

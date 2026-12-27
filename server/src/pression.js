@@ -1,7 +1,7 @@
 import { randomUUID, randomInt, createHash } from 'node:crypto';
 import { pressionRooms, newCode } from './registry.js';
 import { GameError, normalize } from './game.js';
-import { recordMatch } from './matches.js';
+import { SavedRoom } from './saved-room.js';
 import { isWord, hasPrefix, examples, normalizeWord } from './dictionary.js';
 
 /*
@@ -73,10 +73,12 @@ export const REASONS = {
   used: 'Mot déjà joué dans cette partie',
 };
 
-export class PressionRoom {
-  constructor({ name, adminName, adminUser = null, settings = {} }) {
+export class PressionRoom extends SavedRoom {
+  constructor({ name, adminName, adminUser = null, settings = {}, code = null, restore = null, live = false }) {
+    super();
     this.kind = 'pression';
-    this.code = newCode();
+    if (restore) return void this.hydrate(restore, live);
+    this.code = code ?? newCode(); // `code` : le salon change de jeu et garde son code
     this.name = clean(name).slice(0, 40) || 'Le Mot sous Pression';
     this.adminUser = adminUser;
     this.settings = {
@@ -94,9 +96,6 @@ export class PressionRoom {
       noRepeat: true, // un mot déjà terminé ne rapporte plus rien
     };
     this.members = new Map();
-    this.sockets = new Set();
-    this.timer = null;
-    this.onChange = () => {};
     this.lastActivity = Date.now();
     this.phase = 'lobby';
     this.updateSettings(settings);
@@ -106,8 +105,7 @@ export class PressionRoom {
   }
 
   #reset() {
-    clearTimeout(this.timer);
-    this.timer = null;
+    this.disarm();
     this.id = randomUUID();
     this.phase = 'lobby';
     this.order = [];
@@ -232,7 +230,7 @@ export class PressionRoom {
   transferHost(key, auto = false) {
     const m = this.members.get(key);
     if (!m || m.key === this.adminKey) fail('Joueur introuvable.');
-    if (m.role === 'spectator' && !m.inGame && this.phase === 'lobby') fail('Choisis un joueur du salon.');
+    if (m.role === 'spectator' && !m.inGame && this.phase === 'lobby' && !auto) fail('Choisis un joueur du salon.');
     const old = this.members.get(this.adminKey);
     if (old) old.role = old.inGame || this.phase === 'lobby' || this.phase === 'finished' ? 'player' : 'spectator';
     m.role = 'admin';
@@ -269,26 +267,26 @@ export class PressionRoom {
 
   /* ---------- chronomètre ---------- */
 
-  #arm(seconds, then) {
-    clearTimeout(this.timer);
-    this.timerTotal = seconds;
-    this.endsAt = Date.now() + seconds * 1000;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      try {
-        then();
-      } catch (err) {
-        console.error('[pression]', err);
-      }
-      this.onChange();
-    }, seconds * 1000 + 50);
+  hydrate(snap, live) {
+    super.hydrate(snap, live);
+    // Les absences se comptent à partir de maintenant, pas depuis avant la coupure
+    if (!live) for (const m of this.members.values()) m.offlineSince = null;
   }
 
-  #disarm() {
-    clearTimeout(this.timer);
-    this.timer = null;
-    this.endsAt = null;
-    this.timerTotal = null;
+  onDue(step, data) {
+    switch (step) {
+      case 'tour':
+        if (this.phase !== 'playing' || this.turnNo !== data.turn) return;
+        this.#event({ type: 'timeout', name: this.nameOf(data.key) });
+        this.#penalize(data.key, 'Temps écoulé');
+        if (!this.#checkEnd()) this.#nextTurn();
+        return;
+      case 'revelation':
+        if (this.phase === 'challenge') this.#resolve(false, 'refused', null);
+        return;
+      case 'suite':
+        this.#runPending();
+    }
   }
 
   /* ---------- déroulement ---------- */
@@ -345,14 +343,7 @@ export class PressionRoom {
 
   #armTurn() {
     this.turnNo++;
-    const key = this.turnKey;
-    const turn = this.turnNo;
-    this.#arm(this.settings.turnSeconds, () => {
-      if (this.phase !== 'playing' || this.turnNo !== turn) return;
-      this.#event({ type: 'timeout', name: this.nameOf(key) });
-      this.#penalize(key, 'Temps écoulé');
-      if (!this.#checkEnd()) this.#nextTurn();
-    });
+    this.arm(this.settings.turnSeconds, 'tour', { key: this.turnKey, turn: this.turnNo });
   }
 
   #nextTurn() {
@@ -411,7 +402,7 @@ export class PressionRoom {
     }
     const reason =
       W.length < this.settings.minWordLength ? 'short' : !isWord(W) ? 'unknown' : this.settings.noRepeat && this.usedWords.includes(W) ? 'used' : null;
-    this.#disarm();
+    this.disarm();
     this.#event({ type: 'finish', name: m.name, word: W, ok: !reason });
     if (!reason) {
       m.score += this.settings.bonus;
@@ -442,10 +433,7 @@ export class PressionRoom {
     this.challenge = { by: key, target: last.key, seq: this.sequence, commit: last.commit, at: Date.now() };
     this.#event({ type: 'challenge', name: by.name, target: target.name, seq: this.sequence });
     this.addLog(`⚔️ ${by.name} conteste ${target.name} sur « ${this.sequence} ».`);
-    this.#arm(this.settings.revealSeconds, () => {
-      if (this.phase !== 'challenge') return;
-      this.#resolve(false, 'refused', null);
-    });
+    this.arm(this.settings.revealSeconds, 'revelation');
   }
 
   /** Le joueur contesté révèle son mot et le sel de son engagement. */
@@ -471,7 +459,7 @@ export class PressionRoom {
   }
 
   #resolve(valid, reason, word) {
-    this.#disarm();
+    this.disarm();
     const c = this.challenge;
     const by = this.members.get(c.by);
     const target = this.members.get(c.target);
@@ -523,7 +511,7 @@ export class PressionRoom {
 
   /** Fin de manche : affichage du résultat, puis la manche suivante commence après le joueur pénalisé. */
   #endManche(result, afterKey) {
-    this.#disarm();
+    this.disarm();
     this.challenge = null;
     this.lastResult = { ...result, manche: this.manche, sequence: this.sequence };
     this.history.push(this.lastResult);
@@ -533,22 +521,23 @@ export class PressionRoom {
     const next = this.#nextAlive(afterKey);
     this.pending =
       this.settings.mode === 'classement' && this.manche >= this.settings.rounds
-        ? () => this.#finishByScore('Toutes les manches ont été jouées.')
-        : () => this.#newManche(next);
-    this.#arm(RESULT_SECONDS, () => this.#runPending());
+        ? { end: true }
+        : { from: next };
+    this.arm(RESULT_SECONDS, 'suite');
   }
 
   #runPending() {
     if (this.phase !== 'result' || !this.pending) return;
     const go = this.pending;
     this.pending = null;
-    go();
+    if (go.end) this.#finishByScore('Toutes les manches ont été jouées.');
+    else this.#newManche(go.from);
   }
 
   /** L'hôte passe l'écran de fin de manche sans attendre. */
   next() {
     if (this.phase !== 'result') fail('Rien à passer pour l’instant.');
-    this.#disarm();
+    this.disarm();
     this.#runPending();
   }
 
@@ -556,7 +545,7 @@ export class PressionRoom {
     if (this.phase === 'finished') return true;
     const alive = this.living;
     if (alive.length > 1) return false;
-    this.#disarm();
+    this.disarm();
     if (alive.length === 1) this.#finish(alive.map((m) => m.key), `${alive[0].name} est le dernier joueur en lice.`);
     else this.#finish([], 'Tous les joueurs ont été éliminés : égalité.');
     return true;
@@ -579,7 +568,7 @@ export class PressionRoom {
   }
 
   #finish(winners, reason) {
-    this.#disarm();
+    this.disarm();
     this.phase = 'finished';
     this.turnKey = null;
     this.challenge = null;
@@ -593,7 +582,7 @@ export class PressionRoom {
   finish() {
     if (this.phase === 'lobby') fail('La partie n’a pas commencé.');
     if (this.phase === 'finished') return;
-    this.#disarm();
+    this.disarm();
     this.phase = 'finished';
     this.turnKey = null;
     this.challenge = null;
@@ -624,7 +613,7 @@ export class PressionRoom {
         stats: { score: m.score, ...m.stats, eliminatedRound: m.out?.manche ?? null, forfeit: m.forfeit || undefined },
       };
     });
-    recordMatch({
+    this.record({
       id: this.id,
       game: 'pression',
       roomCode: this.code,
@@ -654,15 +643,16 @@ export class PressionRoom {
   /* ---------- connexions : hôte parti, joueur qui ne revient pas ---------- */
 
   watchdog() {
+    if (this.frozen) return; // après une coupure, personne n'est « absent » avant la reprise
     const now = Date.now();
     let changed = false;
     for (const m of this.members.values()) {
-      if (m.sockets > 0) m.offlineSince = null;
+      if (this.isOnline(m)) m.offlineSince = null;
       else m.offlineSince ??= now;
     }
     const host = this.members.get(this.adminKey);
     if (host?.offlineSince && now - host.offlineSince > HOST_GRACE) {
-      const heir = this.participants.find((m) => m.key !== host.key && m.sockets > 0) ?? [...this.members.values()].find((m) => m.key !== host.key && m.sockets > 0);
+      const heir = this.participants.find((m) => m.key !== host.key && this.isOnline(m)) ?? [...this.members.values()].find((m) => m.key !== host.key && this.isOnline(m));
       if (heir) {
         this.transferHost(heir.key, true);
         changed = true;
@@ -741,7 +731,7 @@ export class PressionRoom {
         key: m.key,
         name: m.name,
         host: m.role === 'admin',
-        connected: m.sockets > 0,
+        connected: this.isOnline(m),
         spectator: this.phase === 'lobby' ? m.role === 'spectator' : !m.inGame,
         ready: m.ready,
         score: m.score,
@@ -799,13 +789,14 @@ export class PressionRoom {
 
 /* Surveillance des connexions + nettoyage des salons abandonnés */
 setInterval(() => {
-  for (const room of pressionRooms.values()) room.watchdog();
+  // Seule une instance où quelqu'un joue connaît les présences à jour
+  for (const room of pressionRooms.values()) if (room.sockets.size) room.watchdog();
 }, 5_000).unref();
 setInterval(() => {
   const limit = Date.now() - 12 * 3600_000;
   for (const [code, room] of pressionRooms) {
     if (room.sockets.size === 0 && room.lastActivity < limit) {
-      clearTimeout(room.timer);
+      room.dispose();
       pressionRooms.delete(code);
     }
   }

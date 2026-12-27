@@ -15,6 +15,8 @@ import { GAME_INFO, fmtSeconds } from './shared';
 import { MemoryGrid } from './solo/MemoirePage';
 import { GRID, MysteryGrid } from './solo/MotMysterePage';
 import { HangmanPlay } from './solo/PenduPage';
+import SalonBar from '../components/SalonBar';
+import { Waiting, goneTitle } from '../components/ui';
 
 const EVENTS: RoomEvents = { resume: 'defi:resume', state: 'defi:state' };
 type Act = (type: string, payload?: unknown) => Promise<boolean>;
@@ -245,11 +247,11 @@ export default function DefiRoomPage() {
   }, []);
 
   if (status === 'need-join') return <JoinForm code={code} event="defi:join" game="Défi mini-jeux" onJoined={() => setStatus('ok')} />;
-  if (status === 'not-found' || status === 'kicked')
+  if (status === 'not-found' || status === 'kicked' || status === 'closed')
     return (
       <div className="center-screen">
         <div className="card narrow">
-          <h2>{status === 'kicked' ? 'Tu as été retiré du salon' : 'Salon introuvable'}</h2>
+          <h2>{goneTitle(status)}</h2>
           <Link className="btn primary" to="/solo">
             Retour aux mini-jeux
           </Link>
@@ -278,6 +280,8 @@ export default function DefiRoomPage() {
         <span className="mono code-chip">{s.code}</span>
       </header>
       {!online && <div className="banner">Connexion perdue… reconnexion en cours</div>}
+      <Waiting s={s} />
+      <SalonBar s={s} act={act} />
       <main className="defi-main">
         <div className="defi-col">
           {s.phase === 'lobby' && (

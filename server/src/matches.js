@@ -33,14 +33,18 @@ export function recordMatch(m) {
   );
   for (const p of m.players) {
     db.write(
-      `INSERT INTO match_players (match_id, name_key, display_name, team, role, rank, result, points, alive, stats)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT DO NOTHING`,
-      [m.id, p.key, p.name, p.team ?? null, p.role ?? null, p.rank ?? null, p.result, p.points ?? 0, p.alive ?? null, JSON.stringify(p.stats ?? {})],
+      // Le joueur est retrouvé par sa place dans le salon (room_identities), jamais par ce qu'envoie le navigateur.
+      `INSERT INTO match_players (match_id, name_key, display_name, team, role, rank, result, points, alive, stats, user_id)
+       SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+              COALESCE((SELECT id FROM users WHERE id = $12),
+                       (SELECT user_id FROM room_identities WHERE room_code = $11 AND name_key = $2 AND at > now() - interval '30 days'))
+       ON CONFLICT DO NOTHING`,
+      [m.id, p.key, p.name, p.team ?? null, p.role ?? null, p.rank ?? null, p.result, p.points ?? 0, p.alive ?? null, JSON.stringify(p.stats ?? {}), m.roomCode ?? null, p.userId ?? null],
     );
   }
 }
 
-/** Le joueur et toutes les personnes avec qui il a déjà partagé une partie terminée. */
+/** Le joueur, ses amis, et toutes les personnes avec qui il a déjà partagé une partie terminée. */
 export async function friendKeys(me) {
   const { rows } = await db.query(
     `SELECT DISTINCT p2.name_key AS key
@@ -49,7 +53,14 @@ export async function friendKeys(me) {
       WHERE p1.name_key = $1 AND m.status = 'finished'`,
     [me],
   );
-  const keys = rows.map((r) => r.key);
+  const { rows: friends } = await db.query(
+    `SELECT u.name_key AS key FROM users me
+       JOIN friendships f ON me.id IN (f.user_a, f.user_b) AND f.status = 'accepted'
+       JOIN users u ON u.id = CASE WHEN f.user_a = me.id THEN f.user_b ELSE f.user_a END
+      WHERE me.name_key = $1 AND me.kind = 'member'`,
+    [me],
+  );
+  const keys = [...new Set([...rows, ...friends].map((r) => r.key))];
   return keys.includes(me) ? keys : [...keys, me];
 }
 
@@ -60,10 +71,11 @@ const wrap = (fn) => (req, res) =>
   });
 
 /** Deux familles : jeux de société (salons multijoueurs) et jeux en solo. */
-export const LUDO_GAMES = ['echecs', 'dames', 'puissance4', 'bataille', 'dominos', 'backgammon', 'chevaux', 'scrabble', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
+export const LUDO_GAMES = ['echecs', 'dames', 'puissance4', 'morpion', 'othello', 'gomoku', 'bataille', 'dominos', 'backgammon', 'chevaux', 'scrabble', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
 export const EVENT_GAMES = ['tournoi', 'soiree'];
 export const SOCIAL_GAMES = ['pression', 'imposteur', 'loupgarou', 'assassin', 'saladier', 'defi', ...LUDO_GAMES, ...EVENT_GAMES];
 export const SOLO_GAMES = ['motmystere', 'pendu', 'memoire'];
+export const ALL_GAMES = [...SOCIAL_GAMES.filter((g) => !EVENT_GAMES.includes(g)), ...SOLO_GAMES];
 const GAMES = new Set([...SOCIAL_GAMES, ...SOLO_GAMES]);
 const familyGames = (f) => (f === 'solo' ? SOLO_GAMES : f === 'societe' ? SOCIAL_GAMES : null);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -128,6 +140,7 @@ router.get(
   '/leaderboard',
   wrap(async (req, res) => {
     const game = GAMES.has(req.query.game) ? req.query.game : null;
+    const days = { day: 1, week: 7, month: 30 }[req.query.period] ?? null;
     let keys = null;
     let me = null;
     if (req.query.friendsOf) {
@@ -154,10 +167,12 @@ router.get(
           AND ($1::text IS NULL OR m.game = $1)
           AND ($2::text[] IS NULL OR p.name_key = ANY($2))
           AND ($1::text IS NOT NULL OR m.game = ANY($3))
+          AND ($5::int IS NULL OR m.finished_at > now() - $5 * interval '1 day')
+          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id AND (u.privacy = 'prive' OR u.banned_at IS NOT NULL) AND u.id IS DISTINCT FROM $6)
         GROUP BY p.name_key
         ORDER BY wins DESC, points DESC, played ASC
         LIMIT 300`,
-      [game, keys, SOCIAL_GAMES, LUDO_GAMES],
+      [game, keys, SOCIAL_GAMES, LUDO_GAMES, days, req.user?.id ?? null],
     );
     res.json({
       database: db.enabled,
@@ -167,20 +182,72 @@ router.get(
   }),
 );
 
+const publicAccount = (a) => ({ publicId: a.publicId, avatar: a.avatar, registeredAt: a.registeredAt, privacy: a.privacy });
+/** Statistiques visibles : par tous, par les amis acceptés, ou par personne d'autre. */
+async function canSee(account, viewer) {
+  if (account.privacy === 'public' || viewer?.role === 'admin') return true;
+  if (account.privacy === 'prive' || !viewer) return false;
+  return (await db.query(`SELECT 1 FROM friendships WHERE user_a = LEAST($1, $2) AND user_b = GREATEST($1, $2) AND status = 'accepted'`, [account.id, viewer.id])).rowCount > 0;
+}
+/** `results` du plus récent au plus ancien. */
+export function winStreaks(results) {
+  let best = 0;
+  let run = 0;
+  for (const r of results) {
+    run = r === 'win' ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  const stop = results.findIndex((r) => r !== 'win');
+  return { current: stop < 0 ? results.length : stop, best };
+}
+
+/* Face-à-face : toutes les confrontations entre deux joueurs */
+router.get(
+  '/players/:a/versus/:b',
+  wrap(async (req, res) => {
+    const { rows } = await db.query(
+      `SELECT m.id, m.number, m.game, m.finished_at AS "finishedAt", p1.result, p1.team = p2.team AS together
+         FROM match_players p1 JOIN match_players p2 ON p2.match_id = p1.match_id JOIN matches m ON m.id = p1.match_id
+        WHERE p1.name_key = $1 AND p2.name_key = $2 AND m.status = 'finished'
+          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p2.user_id AND u.privacy = 'prive' AND u.id IS DISTINCT FROM $3)
+        ORDER BY m.finished_at DESC LIMIT 500`,
+      [normalize(req.params.a), normalize(req.params.b), req.user?.id ?? null],
+    );
+    const vs = rows.filter((r) => !r.together);
+    const games = {};
+    for (const r of vs) {
+      const g = (games[r.game] ??= { game: r.game, played: 0, wins: 0, losses: 0, draws: 0 });
+      g.played++;
+      g[r.result === 'win' ? 'wins' : r.result === 'loss' ? 'losses' : 'draws']++;
+    }
+    res.json({ total: vs.length, wins: vs.filter((r) => r.result === 'win').length, losses: vs.filter((r) => r.result === 'loss').length, draws: vs.filter((r) => r.result === 'none').length, games: Object.values(games).sort((x, y) => y.played - x.played), last: vs.slice(0, 10).map((r) => ({ ...r, label: matchLabel(r.number) })) });
+  }),
+);
+
 /* Profil d'un joueur (par pseudo) */
 router.get(
   '/players/:name',
   wrap(async (req, res) => {
     const key = normalize(req.params.name);
+    const { rows: acc } = await db.query(`SELECT id, public_id AS "publicId", kind, pseudo, avatar, privacy, registered_at AS "registeredAt" FROM users WHERE name_key = $1 AND kind = 'member'`, [key]);
+    const account = acc[0] ?? null;
+    const mine = Boolean(req.user && (account ? account.id === req.user.id : req.user.nameKey === key));
+    if (account && !mine && !(await canSee(account, req.user))) {
+      return res.json({ database: db.enabled, key, name: account.pseudo, account: publicAccount(account), mine, hidden: account.privacy, total: null, byGame: [], recent: [], partners: [] });
+    }
     const { rows: stats } = await db.query(
       `SELECT m.game, count(*)::int AS played,
               count(*) FILTER (WHERE p.result = 'win')::int AS wins,
               count(*) FILTER (WHERE p.result = 'loss')::int AS losses,
+              count(*) FILTER (WHERE p.result = 'none')::int AS draws,
               COALESCE(sum(p.points), 0)::int AS points,
+              round(avg((p.stats->>'score')::numeric), 1)::float AS "avgScore",
+              max((p.stats->>'score')::numeric)::float AS "bestScore",
+              COALESCE(sum(m.duration_seconds), 0)::int AS seconds,
               (array_agg(p.display_name ORDER BY m.finished_at DESC))[1] AS name
          FROM match_players p JOIN matches m ON m.id = p.match_id
         WHERE p.name_key = $1 AND m.status = 'finished'
-        GROUP BY m.game`,
+        GROUP BY m.game ORDER BY played DESC`,
       [key],
     );
     const { rows: recent } = await db.query(
@@ -202,13 +269,21 @@ router.get(
       [key],
     );
     const total = stats.reduce(
-      (a, s) => ({ played: a.played + s.played, wins: a.wins + s.wins, losses: a.losses + s.losses, points: a.points + s.points }),
-      { played: 0, wins: 0, losses: 0, points: 0 },
+      (a, s) => ({ played: a.played + s.played, wins: a.wins + s.wins, losses: a.losses + s.losses, draws: a.draws + s.draws, points: a.points + s.points, seconds: a.seconds + s.seconds }),
+      { played: 0, wins: 0, losses: 0, draws: 0, points: 0, seconds: 0 },
+    );
+    const { rows: series } = await db.query(
+      `SELECT p.result FROM match_players p JOIN matches m ON m.id = p.match_id WHERE p.name_key = $1 AND m.status = 'finished' ORDER BY m.finished_at DESC, m.id LIMIT 5000`,
+      [key],
     );
     res.json({
       database: db.enabled,
       key,
-      name: stats[0]?.name ?? req.params.name,
+      name: account?.pseudo ?? stats[0]?.name ?? req.params.name,
+      account: account ? publicAccount(account) : null,
+      mine,
+      hidden: null,
+      streak: winStreaks(series.map((r) => r.result)),
       total: { ...total, winRate: total.played ? Math.round((100 * total.wins) / total.played) : 0 },
       byGame: stats,
       recent: recent.map((r) => ({ ...r, label: matchLabel(r.number) })),

@@ -8,6 +8,8 @@ import type { AssassinState, APlayer, ARole } from '../types';
 import { useGameRoom, type RoomEvents } from '../useRoom';
 import { JoinForm } from './RoomPage';
 import { useVibrateOn, useWakeLock } from '../mobile';
+import SalonBar from '../components/SalonBar';
+import { Waiting, goneTitle } from '../components/ui';
 
 const EVENTS: RoomEvents = { resume: 'assassin:resume', state: 'assassin:state' };
 type Act = (type: string, payload?: unknown) => Promise<boolean>;
@@ -853,11 +855,11 @@ export default function AssassinRoomPage() {
   }, []);
 
   if (status === 'need-join') return <JoinForm code={code} event="assassin:join" game="Assassin" onJoined={() => setStatus('ok')} />;
-  if (status === 'not-found' || status === 'kicked')
+  if (status === 'not-found' || status === 'kicked' || status === 'closed')
     return (
       <div className="center-screen">
         <div className="card narrow">
-          <h2>{status === 'kicked' ? 'Tu as été retiré du salon' : 'Salon introuvable'}</h2>
+          <h2>{goneTitle(status)}</h2>
           <Link className="btn primary" to="/assassin">
             Retour à Assassin
           </Link>
@@ -886,6 +888,8 @@ export default function AssassinRoomPage() {
         </span>
       </header>
       {!online && <div className="banner">Connexion perdue… reconnexion en cours</div>}
+      <Waiting s={s} />
+      <SalonBar s={s} act={act} />
       <main>{s.me.role === 'admin' && !isOnline(s) ? <AdminView s={s} act={act} offset={offset} /> : <PlayerView s={s} act={act} offset={offset} />}</main>
       {(s.phase === 'lobby' || s.phase === 'finished') && (
         <div className="promo-wrap">

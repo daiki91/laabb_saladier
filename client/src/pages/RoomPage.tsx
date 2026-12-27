@@ -1,12 +1,13 @@
-import { FormEvent, useCallback, useRef, useState } from 'react';
+import SalonBar from '../components/SalonBar';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Intermission from '../components/Intermission';
 import Lobby from '../components/Lobby';
-import { STAGE_INFO } from '../components/ui';
+import { STAGE_INFO, goneTitle } from '../components/ui';
 import PlayStage from '../components/PlayStage';
 import Results from '../components/Results';
 import TeamsStage from '../components/TeamsStage';
-import { emit, getPseudo, saveToken, savePseudo } from '../socket';
+import { emit, getPseudo, joinRoom, pendingKnock, saveToken, savePseudo } from '../socket';
 import { Logo, Promo } from '../components/Shell';
 import { useRoom } from '../useRoom';
 import { useVibrateOn, useWakeLock } from '../mobile';
@@ -21,6 +22,27 @@ const PHASE_LABEL = {
   finished: 'Résultats',
 } as const;
 
+/** Entrée dans un salon, avec attente si l'hôte doit accepter. */
+export function useEntry() {
+  const [waiting, setWaiting] = useState(false);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
+  const enter = async (event: string, payload: Record<string, unknown>) => {
+    const r = await joinRoom(event, payload, () => setWaiting(true), () => gone.current);
+    setWaiting(false);
+    return r;
+  };
+  return { waiting, enter };
+}
+export const WaitNote = () => (
+  <p className="small" role="status">
+    Ta demande est partie. L’hôte la voit sur son écran : garde cette page ouverte, tu entreras dès qu’il accepte.
+  </p>
+);
+
 export function JoinForm({
   code,
   onJoined,
@@ -34,9 +56,15 @@ export function JoinForm({
 }) {
   const [name, setName] = useState(getPseudo);
   const [error, setError] = useState('');
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const r = await emit(event, { code, name });
+  const { waiting, enter } = useEntry();
+  useEffect(() => {
+    if (pendingKnock(code)) void submit(); // demande faite depuis l'accueil, ou page rechargée
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function submit(e?: FormEvent) {
+    e?.preventDefault();
+    setError('');
+    savePseudo(name); // la page peut être rechargée pendant l'attente
+    const r = await enter(event, { code, name });
     if (!r.ok || !r.token) return setError(r.error ?? 'Erreur');
     saveToken(code, r.token);
     savePseudo(name);
@@ -55,7 +83,10 @@ export function JoinForm({
           <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} autoFocus required />
         </label>
         {error && <p className="error">{error}</p>}
-        <button className="btn primary big">Rejoindre</button>
+        <button className="btn primary big" disabled={waiting}>
+          {waiting ? 'En attente de l’hôte…' : 'Rejoindre'}
+        </button>
+        {waiting && <WaitNote />}
         <Link to="/" className="muted small">
           ← Accueil
         </Link>
@@ -85,13 +116,13 @@ export default function RoomPage() {
   }, []);
 
   if (status === 'need-join') return <JoinForm code={code} onJoined={() => setStatus('ok')} />;
-  if (status === 'not-found' || status === 'kicked')
+  if (status === 'not-found' || status === 'kicked' || status === 'closed')
     return (
       <div className="center-screen">
         <div className="card narrow">
-          <h2>{status === 'kicked' ? 'Tu as été retiré du salon' : 'Salon introuvable'}</h2>
+          <h2>{goneTitle(status)}</h2>
           <p className="muted">
-            {status === 'kicked' ? 'L\'administrateur t\'a retiré de la partie.' : `Le salon ${code} n'existe pas ou a été fermé.`}
+            {status === 'closed' ? 'L’hôte a mis fin au salon. Les parties terminées restent dans ton historique.' : status === 'kicked' ? 'L\'administrateur t\'a retiré de la partie.' : `Le salon ${code} n'existe pas ou a été fermé.`}
           </p>
           <Link className="btn primary" to="/">
             Retour à l'accueil
@@ -127,6 +158,7 @@ export default function RoomPage() {
         </div>
       </header>
       {!online && <div className="banner">Connexion perdue… reconnexion en cours</div>}
+      <SalonBar s={s} act={act} />
       <main>
         {s.phase === 'lobby' && <Lobby s={s} act={act} />}
         {(s.phase === 'lobby' || s.phase === 'finished') && (

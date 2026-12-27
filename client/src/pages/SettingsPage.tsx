@@ -121,6 +121,7 @@ export default function SettingsPage() {
               ['tres-grand', 'Très grande'],
             ]}
           />
+          <Toggle k="confirmMoves" label="Confirmer mes coups aux dames" hint="Un bouton « Valider » avant chaque déplacement, pour éviter les faux mouvements." />
           <Toggle k="contrast" label="Contraste élevé" hint="Couleurs plus marquées, bordures renforcées." />
           <p className="muted small">
             Tous les mini-jeux se jouent au clavier (lettres, Entrée, Retour arrière) comme au toucher, et les cartes et lettres ont des libellés pour les lecteurs

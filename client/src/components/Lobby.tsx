@@ -61,7 +61,7 @@ function PlayersList({ s, act }: { s: GameState; act?: Act }) {
           <li key={p.key}>
             <Dot on={p.connected} />
             <span className="grow">{p.name}</span>
-            {p.wordsReady ? <span className="ok">3 mots ✓</span> : <span className="muted small">écrit ses mots…</span>}
+            {p.wordsReady ? <span className="ok">mots donnés</span> : <span className="muted small">écrit ses mots…</span>}
             {act && (
               <button className="btn ghost tiny" onClick={() => act('player:kick', { key: p.key })} title="Retirer">
                 ✕
@@ -102,12 +102,34 @@ function ShareBox({ s }: { s: GameState }) {
 
 function Settings({ s, act }: { s: GameState; act: Act }) {
   const [form, setForm] = useState(s.settings);
-  useEffect(() => setForm(s.settings), [s.settings.roundSeconds, s.settings.pointsPerWord, s.settings.maxCycles]);
+  useEffect(() => setForm(s.settings), [JSON.stringify(s.settings)]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = JSON.stringify(form) !== JSON.stringify(s.settings);
   return (
     <div className="card">
       <h3>Règles de la partie</h3>
       <div className="settings">
+        <label>
+          Mots par joueur
+          <input type="number" min={1} max={10} value={form.wordsPerPlayer} onChange={(e) => setForm({ ...form, wordsPerPlayer: +e.target.value })} />
+        </label>
+        <label>
+          Manches
+          <select value={form.stages} onChange={(e) => setForm({ ...form, stages: +e.target.value as 1 | 2 })}>
+            <option value={2}>Paroles, puis mime</option>
+            <option value={1}>Paroles seulement</option>
+          </select>
+        </label>
+        <label>
+          Équipes
+          <select value={form.teamCount} onChange={(e) => setForm({ ...form, teamCount: +e.target.value })}>
+            <option value={0}>Binômes</option>
+            {[2, 3, 4, 5, 6].map((k) => (
+              <option key={k} value={k}>
+                {k} équipes équilibrées
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           Chrono par passage (s)
           <input type="number" min={10} max={600} value={form.roundSeconds} onChange={(e) => setForm({ ...form, roundSeconds: +e.target.value })} />
@@ -169,11 +191,15 @@ export function AdminWords({ s, act, title = 'Tous les mots (visible par toi seu
 
 function WordForm({ s, act }: { s: GameState; act: Act }) {
   const mine = s.me.myWords ?? [];
-  const [words, setWords] = useState(['', '', '']);
-  const [editing, setEditing] = useState(mine.length < 3);
+  const n = s.settings.wordsPerPlayer;
+  const sized = (list: string[]) => Array.from({ length: n }, (_, i) => list[i] ?? '');
+  const [words, setWords] = useState(() => sized(mine));
+  const [editing, setEditing] = useState(mine.length !== n);
   useEffect(() => {
-    if (mine.length < 3) setEditing(true);
-  }, [mine.length]);
+    if (mine.length === n) return;
+    setWords((w) => sized(w.some(Boolean) ? w : mine));
+    setEditing(true);
+  }, [mine.length, n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -183,7 +209,7 @@ function WordForm({ s, act }: { s: GameState; act: Act }) {
   if (!editing) {
     return (
       <div className="card words-done">
-        <h3>Tes 3 mots sont dans le saladier 🥗</h3>
+        <h3>Tes mots sont dans le saladier 🥗</h3>
         <div className="word-tags">
           {mine.map((w) => (
             <span className="tag mine" key={w}>
@@ -195,7 +221,7 @@ function WordForm({ s, act }: { s: GameState; act: Act }) {
         <button
           className="btn ghost"
           onClick={() => {
-            setWords([...mine, '', '', ''].slice(0, 3));
+            setWords(sized(mine));
             setEditing(true);
           }}
         >
@@ -206,10 +232,10 @@ function WordForm({ s, act }: { s: GameState; act: Act }) {
   }
   return (
     <form className="card" onSubmit={submit}>
-      <h3>Propose 3 mots à faire deviner</h3>
+      <h3>{n > 1 ? `Propose ${n} mots` : 'Propose un mot'} à faire deviner</h3>
       <p className="muted small">Personne d'autre que l'administrateur ne les verra avant qu'ils soient trouvés.</p>
-      {mine.length > 0 && mine.length < 3 && (
-        <p className="warn small">L'administrateur a retiré un de tes mots : propose-en un autre.</p>
+      {mine.length > 0 && mine.length < n && (
+        <p className="warn small">Il manque des mots : complète ta liste.</p>
       )}
       <div className="word-inputs">
         {words.map((w, i) => (
@@ -217,7 +243,7 @@ function WordForm({ s, act }: { s: GameState; act: Act }) {
             key={i}
             value={w}
             maxLength={40}
-            placeholder={['Ordinateur', 'Football', 'Océan'][i]}
+            placeholder={['Ordinateur', 'Football', 'Océan'][i] ?? `Mot ${i + 1}`}
             onChange={(e) => setWords(words.map((x, j) => (j === i ? e.target.value : x)))}
             required
           />
@@ -226,7 +252,7 @@ function WordForm({ s, act }: { s: GameState; act: Act }) {
       <IdeasBox
         onPick={(w) => {
           const i = words.findIndex((x) => !x.trim());
-          setWords(words.map((x, j) => (j === (i < 0 ? 2 : i) ? w : x)));
+          setWords(words.map((x, j) => (j === (i < 0 ? n - 1 : i) ? w : x)));
         }}
       />
       <button className="btn primary big">Valider mes mots</button>
@@ -249,7 +275,7 @@ export default function Lobby({ s, act }: { s: GameState; act: Act }) {
               <p className="muted small">
                 {allReady
                   ? 'Tout le monde est prêt. Le jeu évitera de remettre ensemble ceux qui ont déjà joué en binôme.'
-                  : 'Il faut au moins 2 joueurs, et que chacun ait donné ses 3 mots.'}
+                  : 'Il faut au moins 2 joueurs, et que chacun ait donné ses mots.'}
               </p>
             </div>
             <button className="btn primary big" disabled={!allReady} onClick={() => act('teams:make')}>

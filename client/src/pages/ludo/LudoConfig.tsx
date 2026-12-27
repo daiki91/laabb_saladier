@@ -6,12 +6,15 @@ import { DEFAULT_SETTINGS, GAME_MODES, GAME_OPTIONS, HAS_CLOCK, LUDO_GAMES, MAX_
 export const DEFAULT_OPTIONS: Record<LudoGame, Record<string, unknown>> = {
   echecs: { color: 'hasard' },
   dames: { variant: 'internationale', forced: true },
-  puissance4: { grid: 'classique', align: 4, first: 'hasard' },
+  morpion: { form: 'classique', rounds: 3, first: 'hasard' },
+  puissance4: { grid: 'classique', align: 4, rounds: 1, first: 'hasard' },
+  othello: { show: true },
+  gomoku: { variant: 'classique', size: 15, exact: false, opening: 'libre' },
   bataille: { size: 10, fleet: 'classique', replay: false, touching: false },
   dominos: { variant: 'pioche', target: 100, hand: 7 },
   backgammon: { match: 3 },
   chevaux: { speed: 'classique', exit: 'six', captures: true, safe: true },
-  scrabble: { lang: 'fr', variant: 'classique' },
+  scrabble: { lang: 'fr', variant: 'classique', check: 'auto' },
   couleurs: { target: 0, stack: false, drawPlay: true },
   rami: { opening: 51, rounds: 1 },
   rummikub: { opening: 30 },
@@ -58,11 +61,11 @@ export default function LudoConfig({
 
   function pickGame(game: LudoGame) {
     const modes = GAME_MODES[game];
-    setS((x) => ({ ...x, game, mode: modes.includes(x.mode) ? x.mode : 'duel', options: { ...DEFAULT_OPTIONS[game] }, time: HAS_CLOCK[game] ? x.time : 0, increment: HAS_CLOCK[game] ? x.increment : 0 }));
+    setS((x) => ({ ...x, game, mode: modes.includes(x.mode) ? x.mode : 'duel', options: { ...DEFAULT_OPTIONS[game] }, turnTime: 0, time: HAS_CLOCK[game] ? x.time : 0, increment: HAS_CLOCK[game] ? x.increment : 0 }));
   }
 
   const modes = GAME_MODES[s.game];
-  const opts = ((GAME_OPTIONS as Record<string, OptionDef[]>)[s.game] ?? []).filter((o) => !(o.key === 'align' && s.options.grid !== 'grande') && !(s.game === 'dominos' && o.key === 'hand' && (s.mode === 'equipes' || s.players >= 4)));
+  const opts = ((GAME_OPTIONS as Record<string, OptionDef[]>)[s.game] ?? []).filter((o) => !(o.when && s.options[o.when[0]] !== o.when[1]) && !(o.key === 'align' && s.options.grid !== 'grande') && !(s.game === 'dominos' && o.key === 'hand' && (s.mode === 'equipes' || s.players >= 4)));
   const dominos4 = s.game === 'dominos' && (s.mode === 'equipes' || (s.mode === 'multi' && s.players >= 4));
 
   return (
@@ -175,11 +178,11 @@ export default function LudoConfig({
       {TURN_TIMER[s.game] && (
         <div className="cfg-row">
           <div>
-            <span className="field-label">Temps par tour</span>
+            <span className="field-label">Temps par tour {['puissance4', 'morpion', 'othello', 'gomoku', 'dames'].includes(s.game) && '(20 s : mode rapide)'}</span>
             <div className="chips">
-              {[0, 30, 60, 90, 120].map((t) => (
+              {(['puissance4', 'morpion', 'othello', 'gomoku', 'dames'].includes(s.game) ? [0, 20, 45, 90] : [0, 30, 60, 90, 120]).map((t) => (
                 <button key={t} type="button" className={`chip ${s.turnTime === t ? 'on' : ''}`} onClick={() => set({ turnTime: t })}>
-                  {t ? `${t} s` : 'Illimité'}
+                  {t ? `${t} s` : 'Classique, sans limite'}
                 </button>
               ))}
             </div>
@@ -219,6 +222,17 @@ export default function LudoConfig({
               </button>
               <button type="button" className={`chip ${s.visibility === 'public' ? 'on' : ''}`} onClick={() => set({ visibility: 'public' })}>
                 🌍 Public (dans la liste)
+              </button>
+            </div>
+          </div>
+          <div>
+            <span className="field-label">Spectateurs</span>
+            <div className="chips">
+              <button type="button" className={`chip ${s.spectators ? 'on' : ''}`} onClick={() => set({ spectators: true })}>
+                Acceptés
+              </button>
+              <button type="button" className={`chip ${!s.spectators ? 'on' : ''}`} onClick={() => set({ spectators: false })}>
+                Refusés
               </button>
             </div>
           </div>

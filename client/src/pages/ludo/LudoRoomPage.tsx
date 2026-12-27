@@ -1,30 +1,45 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import ChatBox from '../../components/ChatBox';
+import { goneTitle } from '../../components/ui';
+import SalonBar from '../../components/SalonBar';
+import SwitchGame from '../../components/SwitchGame';
 import VoicePanel from '../../components/VoicePanel';
 import { useWakeLock } from '../../mobile';
 import { sfx } from '../../sfx';
-import { emit, emitAction, getPseudo, savePseudo, saveToken } from '../../socket';
+import { emit, emitAction, pendingKnock, savePseudo, saveToken } from '../../socket';
 import type { LudoState } from '../../types';
 import { useGameRoom, type RoomEvents } from '../../useRoom';
 import { useVoice } from '../../voice';
 import { GAME_INFO } from '../shared';
+import { WaitNote, useEntry } from '../RoomPage';
 import { BOARDS, ChessMoves } from './boards';
 import { MODE_INFO, TEAM_RULE, summaryOf } from './catalog';
 import LudoConfig from './LudoConfig';
+import { RulesDialog } from './rules';
+import { InviteFriends, ReportDialog } from '../SocialPage';
+import { useSession, suggestedPseudo } from '../../session';
 
 const EVENTS: RoomEvents = { resume: 'ludo:resume', state: 'ludo:state' };
 const REACTIONS = ['👏', '😂', '😮', '🔥', '🤝', '😅', '👍', '😱'];
 type Act = (type: string, payload?: unknown) => Promise<boolean>;
 
 function LudoJoin({ code, onJoined }: { code: string; onJoined: () => void }) {
-  const [name, setName] = useState(getPseudo);
+  const { me, ready } = useSession();
+  const [name, setName] = useState(suggestedPseudo);
+  useEffect(() => setName((n) => n || suggestedPseudo()), [ready]);
   const [password, setPassword] = useState('');
   const [needPw, setNeedPw] = useState(false);
   const [error, setError] = useState('');
-  async function submit(e: FormEvent, spectate = false) {
-    e.preventDefault();
-    const r = await emit('ludo:join', { code, name, password, spectate });
+  const { waiting, enter } = useEntry();
+  useEffect(() => {
+    if (pendingKnock(code)) void submit(); // demande faite depuis l'accueil, ou page rechargée
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function submit(e?: FormEvent, spectate = false) {
+    e?.preventDefault();
+    setError('');
+    savePseudo(name); // la page peut être rechargée pendant l'attente
+    const r = await enter('ludo:join', { code, name, password, spectate });
     if (!r.ok || !r.token) {
       if (/mot de passe/i.test(r.error ?? '')) setNeedPw(true);
       return setError(r.error ?? 'Erreur');
@@ -40,10 +55,16 @@ function LudoJoin({ code, onJoined }: { code: string; onJoined: () => void }) {
         <h2>
           Salon <span className="mono">{code}</span>
         </h2>
-        <label>
-          Ton pseudo
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} autoFocus required />
-        </label>
+        {me?.kind === 'member' ? (
+          <p>
+            Tu joues sous ton pseudo, <b>{me.pseudo}</b>.
+          </p>
+        ) : (
+          <label>
+            Ton pseudo
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} autoFocus required />
+          </label>
+        )}
         {needPw && (
           <label>
             🔒 Mot de passe du salon
@@ -51,8 +72,11 @@ function LudoJoin({ code, onJoined }: { code: string; onJoined: () => void }) {
           </label>
         )}
         {error && <p className="error">{error}</p>}
-        <button className="btn primary big">Rejoindre la partie</button>
-        <button type="button" className="btn light" onClick={(e) => submit(e as unknown as FormEvent, true)}>
+        <button className="btn primary big" disabled={waiting}>
+          {waiting ? 'En attente de l’hôte…' : 'Rejoindre la partie'}
+        </button>
+        {waiting && <WaitNote />}
+        <button type="button" className="btn light" disabled={waiting} onClick={(e) => submit(e as unknown as FormEvent, true)}>
           👀 Regarder en spectateur
         </button>
         <Link to="/ludotheque" className="muted small">
@@ -117,7 +141,7 @@ function ShareCard({ s }: { s: LudoState }) {
   );
 }
 
-function Seats({ s, act }: { s: LudoState; act: Act }) {
+function Seats({ s, act, report }: { s: LudoState; act: Act; report: (name: string) => void }) {
   const host = s.me.isHost;
   const sides = s.engine.sides;
   const teams = s.settings.mode === 'equipes';
@@ -142,6 +166,11 @@ function Seats({ s, act }: { s: LudoState; act: Act }) {
                   {x.name}
                 </strong>
                 <span className={`pill ${x.ready ? 'ok' : ''}`}>{x.host ? 'Hôte · prêt' : x.bot ? 'IA · prête' : x.ready ? 'Prêt' : 'En attente'}</span>
+                {!x.bot && x.key !== s.me.key && (
+                  <button className="btn ghost tiny" onClick={() => report(x.name!)}>
+                    Signaler
+                  </button>
+                )}
                 {host && x.bot && (
                   <button className="btn ghost tiny" onClick={() => act('bot:remove', { key: x.key })} aria-label="Retirer l’IA">
                     ✕
@@ -161,7 +190,7 @@ function Seats({ s, act }: { s: LudoState; act: Act }) {
                     S’asseoir
                   </button>
                 )}
-                {host && (
+                {host && !s.engine.noBot && (
                   <button className="btn light tiny" onClick={() => act('bot:add', { seat: x.seat })}>
                     🤖 IA
                   </button>
@@ -298,7 +327,7 @@ function TurnTimer({ s }: { s: LudoState }) {
 
 function TurnBanner({ s }: { s: LudoState }) {
   if (s.phase !== 'playing' || !s.turn) return null;
-  if (s.turn.roundOver) return <div className="turn-banner">Fin de manche</div>;
+  if (s.turn.roundOver) return <div className="turn-banner">Fin de manche, la suivante arrive…</div>;
   if (s.turn.simultaneous) return s.settings.game === 'bataille' ? <div className="turn-banner">⚓ Placement des flottes en cours</div> : null;
   const mine = s.me.canAct;
   const myTeamTurn = s.settings.mode === 'equipes' && s.me.actor === s.turn.actor && !mine;
@@ -357,28 +386,67 @@ function TeamVoice({ s, act }: { s: LudoState; act: Act }) {
 function Results({ s, act }: { s: LudoState; act: Act }) {
   const r = s.results!;
   const won = s.me.key ? r.winners.includes(s.me.key) : false;
+  const playing = s.me.seat >= 0;
   useEffect(() => {
-    if (s.me.seat >= 0) sfx(r.draw ? 'ok' : won ? 'win' : 'lose');
+    if (playing) sfx(r.draw ? 'ok' : won ? 'win' : 'lose');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const series = s.series && s.series.played > 1 ? s.series : null;
+  const minutes = s.startedAt ? Math.max(1, Math.round((s.serverNow - s.startedAt) / 60_000)) : null;
   return (
-    <div className={`card solo-result ${won ? 'won' : r.draw ? '' : s.me.seat >= 0 ? 'lost' : ''}`}>
-      <span className="solo-result-icon">{r.draw ? '🤝' : won ? '🏆' : s.me.seat >= 0 ? '😔' : '🏁'}</span>
-      <h2>{r.draw ? 'Match nul' : won ? 'Victoire !' : `Victoire : ${r.winnerLabel}`}</h2>
-      <p className="muted">{r.reason}</p>
-      <p className="small">{r.ranked ? 'Partie classée : elle compte pour l’historique et le classement ELO.' : 'Partie d’entraînement contre l’IA : non classée.'}</p>
-      <div className="btn-row center">
-        {s.me.isHost && (
+    <div className={`card solo-result ${won ? 'won' : r.draw ? '' : playing ? 'lost' : ''}`}>
+      <h2>{r.tooShort ? 'Partie annulée' : r.draw ? 'Match nul' : won ? 'Victoire !' : `Victoire : ${r.winnerLabel}`}</h2>
+      <p>{r.reason}.</p>
+      <ol className="result-rank">
+        {r.ranking.map((p) => (
+          <li key={p.key} className={p.key === s.me.key ? 'me' : ''}>
+            <span className={`rank r${p.rank}`}>{p.rank}</span>
+            <strong className="grow">
+              {p.name}
+              {p.team ? ` (équipe ${p.team})` : ''}
+            </strong>
+            {p.score !== undefined && <b>{p.score} pts</b>}
+          </li>
+        ))}
+      </ol>
+      {series && (
+        <p className="series">
+          Entre vous, sur {series.played} parties :{' '}
+          {(s.lineup ?? []).map((l, i) => (
+            <span key={l.key}>
+              {i > 0 && ', '}
+              {l.name} <b>{series.wins[l.key] ?? 0}</b>
+            </span>
+          ))}
+          {series.draws ? `, ${series.draws} nulle${series.draws > 1 ? 's' : ''}` : ''}
+        </p>
+      )}
+      <p className="small muted">
+        {minutes ? `Partie de ${minutes} min. ` : ''}
+        {r.tooShort ? 'Elle s’est arrêtée avant que chacun ait joué : rien n’est compté.' : r.ranked ? 'Elle compte pour ton historique et les classements.' : 'Entraînement contre l’ordinateur : elle ne compte pas au classement.'}
+      </p>
+      {s.me.isHost && !s.meta?.locked ? (
+        <div className="btn-row center">
           <button className="btn primary big" onClick={() => act('game:restart')}>
-            🔁 Revanche (camps inversés)
+            Revanche
           </button>
+          <SwitchGame s={s} className="btn light big" />
+        </div>
+      ) : (
+        !s.meta?.locked && playing && <p>L’hôte peut lancer la revanche ou choisir un autre jeu. Reste ici, tu seras de la partie.</p>
+      )}
+      <div className="btn-row center">
+        {s.meta?.soiree && (
+          <Link className="btn light" to={`/s/${s.meta.soiree.code}`}>
+            Retour à la soirée
+          </Link>
         )}
         {s.matchId && (
-          <Link className="btn light" to={`/historique?match=${s.matchId}`}>
+          <Link className="btn ghost" to={`/historique?match=${s.matchId}`}>
             Voir dans l’historique
           </Link>
         )}
-        <Link className="btn ghost" to="/ludotheque">
-          Autre jeu
+        <Link className="btn ghost" to="/jeux">
+          Quitter le salon
         </Link>
       </div>
     </div>
@@ -389,6 +457,8 @@ export default function LudoRoomPage() {
   const code = (useParams().code ?? '').toUpperCase();
   const { state: s, status, setStatus, online } = useGameRoom<LudoState>(code, EVENTS);
   const [toast, setToast] = useState<string | null>(null);
+  const [rules, setRules] = useState(false);
+  const [report, setReport] = useState<string | null>(null);
   const timer = useRef<number>(undefined);
   const clock = useClock(s);
   useWakeLock(Boolean(s && s.phase === 'playing'));
@@ -409,14 +479,23 @@ export default function LudoRoomPage() {
     return r.ok;
   }, []);
   const play: Act = useCallback((type, payload) => act('play', { type, payload }), [act]);
+  const ask = useCallback(async <T,>(type: string, payload?: unknown, quiet = false): Promise<T | null> => {
+    const r = (await emit('ludo:ask', { type, payload })) as { ok: boolean; error?: string; answer?: T };
+    if (!r.ok && !quiet) {
+      setToast(r.error ?? 'Erreur');
+      clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setToast(null), 3200);
+    }
+    return r.ok ? (r.answer ?? null) : null;
+  }, []);
   const free: Act = useCallback((type, payload) => act('free', { type, payload }), [act]);
 
   if (status === 'need-join') return <LudoJoin code={code} onJoined={() => setStatus('ok')} />;
-  if (status === 'not-found' || status === 'kicked')
+  if (status === 'not-found' || status === 'kicked' || status === 'closed')
     return (
       <div className="center-screen">
         <div className="card narrow">
-          <h2>{status === 'kicked' ? 'Tu as été retiré du salon' : 'Salon introuvable'}</h2>
+          <h2>{goneTitle(status)}</h2>
           <Link className="btn primary" to="/ludotheque">
             Retour à la ludothèque
           </Link>
@@ -435,24 +514,48 @@ export default function LudoRoomPage() {
   const labels: Record<string, string> = { salon: '💬 Salon', equipeA: '🤫 Équipe A', equipeB: '🤫 Équipe B' };
   const sideGame = s.engine.unit === 'side';
   return (
-    <div className={`app defi-app ludo-app g-${s.settings.game}`}>
+    <div className={`app defi-app ludo-app g-${s.settings.game} ph-${s.phase}`}>
       <header className="defi-top">
-        <Link to="/ludotheque" className="muted small">
-          ← Ludothèque
+        <Link to="/jeux" className="btn ghost tiny" onClick={(e) => s.phase === 'playing' && s.me.seat >= 0 && !confirm('Quitter la page ? Ta place est gardée : tu pourras reprendre depuis l’accueil.') && e.preventDefault()}>
+          Tous les jeux
         </Link>
         <strong className="grow">
-          {info.icon} {info.name} · {MODE_INFO[s.settings.mode].label}
-          {s.hasBots && <span className="pill"> 🤖 entraînement</span>}
+          {info.name}
+          <small className="muted"> {s.hasBots ? 'Entraînement' : MODE_INFO[s.settings.mode].label}</small>
         </strong>
-        <span className="mono code-chip">{s.code}</span>
+        <span className="top-people" title={s.seats.map((x) => `${x.name ?? 'Place libre'}${x.key && !x.connected ? ' (déconnecté)' : ''}`).join(', ')}>
+          {s.seats.map((x) => (
+            <i key={x.seat} className={!x.key ? 'free' : x.connected ? 'on' : 'off'} />
+          ))}
+          <span className="sr-only">
+            {s.seats.filter((x) => x.connected).length} joueurs connectés sur {s.seatCount}
+          </span>
+        </span>
+        <button className="btn ghost tiny" onClick={() => setRules(true)}>
+          Règles
+        </button>
+        <Link to="/parametres" className="btn ghost tiny hide-sm" target="_blank">
+          Paramètres
+        </Link>
+        <span className="mono code-chip" title="Code du salon">
+          {s.code}
+        </span>
       </header>
-      {!online && <div className="banner">Connexion perdue… reconnexion en cours</div>}
+      {!online && <div className="banner">Connexion interrompue. Tentative de reconnexion…</div>}
+      <SalonBar s={s} act={act} />
       <main className="defi-main">
         <div className="defi-col">
           {s.phase === 'lobby' && (
             <>
               <ShareCard s={s} />
-              <Seats s={s} act={act} />
+              {s.seats.some((x) => !x.key) && (
+                <div className="card">
+                  <h3>Inviter mes amis</h3>
+                  <InviteFriends code={s.code} />
+                </div>
+              )}
+              <Seats s={s} act={act} report={setReport} />
+              <div id="regles">
               {s.me.isHost ? (
                 <LudoConfig
                   key={JSON.stringify(s.settings) + s.locked}
@@ -468,6 +571,7 @@ export default function LudoRoomPage() {
                   <p className="small">{summaryOf(s.settings, info.name)}</p>
                 </div>
               )}
+              </div>
             </>
           )}
           {s.phase !== 'lobby' && (
@@ -487,7 +591,8 @@ export default function LudoRoomPage() {
                   </button>
                 </div>
               )}
-              <div className="card board-card">{s.board && <Board s={s} play={play} free={free} />}</div>
+              {s.phase === 'finished' && s.results && <Results s={s} act={act} />}
+              <div className="card board-card">{s.board && <Board key={s.settings.game} s={s} play={play} free={free} ask={ask} />}</div>
               {s.phase === 'playing' && s.me.seat >= 0 && (
                 <div className="btn-row">
                   {sideGame && s.settings.game !== 'bataille' && (
@@ -500,7 +605,6 @@ export default function LudoRoomPage() {
                   </button>
                 </div>
               )}
-              {s.phase === 'finished' && s.results && <Results s={s} act={act} />}
             </>
           )}
         </div>
@@ -509,6 +613,31 @@ export default function LudoRoomPage() {
           <TeamVoice s={s} act={act} />
           <ChatBox chat={s.chat} write={s.chatWrite} labels={labels} act={act} />
           {s.settings.game === 'echecs' && s.phase !== 'lobby' && <ChessMoves s={s} />}
+          {s.phase !== 'lobby' && (s.lineup ?? []).some((l) => !l.bot && l.key !== s.me.key) && (
+            <div className="a-card">
+              <h3>Joueurs</h3>
+              <ul className="plain">
+                {(s.lineup ?? []).map((l) => {
+                  const seat = s.seats.find((x) => x.key === l.key);
+                  return (
+                    <li key={l.key} className="player-line">
+                      <span className={`dot ${seat?.connected ? 'on' : ''}`} />
+                      <span className="grow">
+                        {l.name}
+                        {!l.bot && !seat?.connected && <small className="muted"> déconnecté, sa place est gardée</small>}
+                      </span>
+                      {!l.bot && l.key !== s.me.key && (
+                        <button className="btn ghost tiny" onClick={() => setReport(l.name)}>
+                          Signaler
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+                {s.spectators.length > 0 && <li className="muted small">Spectateurs : {s.spectators.map((x) => x.name).join(', ')}</li>}
+              </ul>
+            </div>
+          )}
           {s.phase !== 'lobby' && (
             <div className="a-card log-card">
               <h3>Journal</h3>
@@ -525,7 +654,13 @@ export default function LudoRoomPage() {
         </aside>
       </main>
       <VoicePanel me={s.me.name} />
-      {toast && <div className="toast">{toast}</div>}
+      {rules && <RulesDialog game={s.settings.game} onClose={() => setRules(false)} />}
+      {report && <ReportDialog name={report} code={s.code} onClose={() => setReport(null)} />}
+      {toast && (
+        <div className="toast" role="alert">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

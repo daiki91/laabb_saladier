@@ -1,5 +1,6 @@
 import express from 'express';
 import * as db from '../db.js';
+import { playName } from '../identity.js';
 import { GameError, normalize } from '../game.js';
 
 /*
@@ -228,7 +229,7 @@ router.post(
   wrap(async (req, res) => {
     if (!db.enabled) throw new GameError('La base de données est nécessaire pour sauvegarder les parcours.');
     const j = JOURNEYS.find((x) => x.key === req.params.key);
-    const name = String(req.body?.name ?? '').trim().slice(0, 24);
+    const name = String(await playName(req.user, req.body?.name)).slice(0, 24);
     const key = normalize(name);
     if (!j || !key) throw new GameError('Parcours ou pseudo invalide.');
     let partner = null;
@@ -251,7 +252,7 @@ router.post(
   '/parcours/:key/restart',
   express.json(),
   wrap(async (req, res) => {
-    const key = normalize(req.body?.name);
+    const key = normalize(await playName(req.user, req.body?.name));
     await db.query(`UPDATE journey_progress SET steps = '{}', completed_at = NULL, started_at = now() WHERE name_key = $1 AND journey = $2 AND completed_at IS NOT NULL`, [key, req.params.key]);
     res.json({ progress: await evaluate(key, req.params.key) });
   }),

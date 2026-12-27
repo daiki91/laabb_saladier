@@ -2,12 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { sfx } from '../../sfx';
 import type { LudoState } from '../../types';
 import { BOARDS2 } from './boards2';
+import { CheckersBoard, Connect4Board, GomokuBoard, MorpionBoard, OthelloBoard } from './boards3';
+import { ScrabbleBoard } from './scrabble';
 
 type Play = (type: string, payload?: unknown) => Promise<boolean>;
 export interface BoardProps {
   s: LudoState;
   play: Play;
   free: Play;
+  /** Question au serveur, sans effet sur la partie (indice, aperçu). null si refusée. */
+  ask: <T>(type: string, payload?: unknown, quiet?: boolean) => Promise<T | null>;
 }
 
 /* =========================================================
@@ -134,139 +138,6 @@ export function ChessMoves({ s }: { s: LudoState }) {
           ))}
         </ol>
       )}
-    </div>
-  );
-}
-
-/* =========================================================
-   DAMES
-   ========================================================= */
-interface CMove {
-  path: number[];
-  caps: number[];
-}
-export function CheckersBoard({ s, play }: BoardProps) {
-  const b = s.board as { n: number; board: ({ s: number; k: boolean } | null)[]; legal: CMove[]; last: { path: number[]; caps: number[] } | null; label: string; counts: { men: number; kings: number }[]; quiet: number; drawPlies: number };
-  const flip = s.me.actor === 1;
-  const can = Boolean(s.me.canAct);
-  const [partial, setPartial] = useState<number[]>([]);
-  useEffect(() => setPartial([]), [b.board]);
-  const cands = useMemo(() => (can ? b.legal.filter((m) => partial.every((x, i) => m.path[i] === x)) : []), [b.legal, partial, can]);
-  const starts = useMemo(() => new Set(can ? b.legal.map((m) => m.path[0]) : []), [b.legal, can]);
-  const next = useMemo(() => new Set(partial.length ? cands.map((m) => m.path[partial.length]).filter((x) => x !== undefined) : []), [cands, partial]);
-  const ends = useMemo(() => new Set(partial.length ? cands.map((m) => m.path.at(-1)!) : []), [cands, partial]);
-  const mustTake = can && b.legal.some((m) => m.caps.length);
-
-  function click(i: number) {
-    if (!can) return;
-    if (!partial.length || (starts.has(i) && !next.has(i))) {
-      setPartial(starts.has(i) ? [i] : []);
-      return;
-    }
-    let chosen: CMove | undefined;
-    if (next.has(i)) {
-      const np = [...partial, i];
-      const left = b.legal.filter((m) => np.every((x, k) => m.path[k] === x));
-      const exact = left.find((m) => m.path.length === np.length);
-      if (exact && left.length === 1) chosen = exact;
-      else if (left.length) return setPartial(np);
-    } else if (ends.has(i)) {
-      const byEnd = cands.filter((m) => m.path.at(-1) === i);
-      if (byEnd.length >= 1) chosen = byEnd[0];
-    } else return setPartial([]);
-    if (chosen) {
-      play('move', { path: chosen.path }).then((ok) => ok && sfx('flip'));
-      setPartial([]);
-    }
-  }
-
-  const n = b.n;
-  const order = [...Array(n * n).keys()];
-  if (flip) order.reverse();
-  const lastCaps = new Set(b.last?.caps ?? []);
-  const lastPath = new Set(b.last?.path ?? []);
-  const capsPreview = new Set(cands.length === 1 ? cands[0].caps : []);
-  return (
-    <div className="board-wrap">
-      <p className="board-note">
-        {b.label}
-        {mustTake && <b className="must"> · Prise obligatoire !</b>}
-        {b.quiet > 10 && <span className="muted"> · {Math.ceil((b.drawPlies - b.quiet) / 2)} coups avant la nulle</span>}
-      </p>
-      <div className={`checkers-board n${n}`} style={{ gridTemplateColumns: `repeat(${n}, 1fr)` }}>
-        {order.map((i) => {
-          const r = Math.floor(i / n);
-          const c = i % n;
-          const dark = (r + c) % 2 === 1;
-          const p = b.board[i];
-          const cls = [
-            'sq',
-            dark ? 'dark' : 'light',
-            partial[0] === i ? 'sel' : '',
-            partial.includes(i) && partial[0] !== i ? 'path' : '',
-            next.has(i) ? 'dot' : ends.has(i) ? 'end' : '',
-            lastPath.has(i) ? 'last' : '',
-            !partial.length && starts.has(i) ? 'can' : '',
-            capsPreview.has(i) ? 'doomed' : '',
-          ].join(' ');
-          return (
-            <button key={i} type="button" className={cls} disabled={!dark} onClick={() => click(i)}>
-              {p && <span className={`man ${p.s === 0 ? 'w' : 'b'} ${p.k ? 'king' : ''}`}>{p.k ? '♛' : ''}</span>}
-              {!p && lastCaps.has(i) && <span className="taken-ghost" />}
-            </button>
-          );
-        })}
-      </div>
-      <p className="board-note muted small">
-        ⚪ {b.counts[0].men} pions, {b.counts[0].kings} dames · ⚫ {b.counts[1].men} pions, {b.counts[1].kings} dames
-      </p>
-    </div>
-  );
-}
-
-/* =========================================================
-   PUISSANCE 4
-   ========================================================= */
-export function Connect4Board({ s, play }: BoardProps) {
-  const b = s.board as { cols: number; rows: number; align: number; board: number[]; last: number | null; line: number[] | null };
-  const can = Boolean(s.me.canAct);
-  const [hover, setHover] = useState<number | null>(null);
-  const line = new Set(b.line ?? []);
-  const lastIdx = useMemo(() => {
-    if (b.last === null) return -1;
-    for (let r = 0; r < b.rows; r++) if (b.board[r * b.cols + b.last] !== -1) return r * b.cols + b.last;
-    return -1;
-  }, [b]);
-  const full = (c: number) => b.board[c] !== -1;
-  return (
-    <div className="board-wrap">
-      <div className="c4-board" style={{ gridTemplateColumns: `repeat(${b.cols}, 1fr)` }} onMouseLeave={() => setHover(null)}>
-        {[...Array(b.cols).keys()].map((c) => (
-          <button
-            key={c}
-            type="button"
-            className={`c4-col ${hover === c && can && !full(c) ? 'hover' : ''}`}
-            disabled={!can || full(c)}
-            onMouseEnter={() => setHover(c)}
-            onClick={() => play('drop', { col: c }).then((ok) => ok && sfx('flip'))}
-            aria-label={`Colonne ${c + 1}`}
-          >
-            {hover === c && can && !full(c) && <span className={`c4-ghost p${s.me.actor}`} />}
-            {[...Array(b.rows).keys()].map((r) => {
-              const i = r * b.cols + c;
-              const v = b.board[i];
-              return (
-                <span key={r} className="c4-cell">
-                  {v !== -1 && <span className={`c4-disc p${v} ${i === lastIdx ? 'drop' : ''} ${line.has(i) ? 'win' : ''}`} style={{ ['--r' as string]: r + 1 }} />}
-                </span>
-              );
-            })}
-          </button>
-        ))}
-      </div>
-      <p className="board-note muted small">
-        {b.cols}×{b.rows} · aligner {b.align} jetons
-      </p>
     </div>
   );
 }
@@ -628,6 +499,10 @@ export const BOARDS: Record<string, (p: BoardProps) => React.ReactElement> = {
   echecs: ChessBoard,
   dames: CheckersBoard,
   puissance4: Connect4Board,
+  morpion: MorpionBoard,
+  othello: OthelloBoard,
+  gomoku: GomokuBoard,
+  scrabble: ScrabbleBoard,
   bataille: BattleshipBoard,
   dominos: DominoBoard,
 };

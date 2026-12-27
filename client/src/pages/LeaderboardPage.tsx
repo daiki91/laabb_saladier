@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { getJson } from '../api';
 import Shell from '../components/Shell';
 import { getPseudo, savePseudo } from '../socket';
-import { fmtSeconds, type LeaderRow, type SoloRow } from './shared';
+import { GAME_INFO, LUDO_KEYS, fmtSeconds, type LeaderRow, type LudoKey, type SocialKey, type SoloRow } from './shared';
 import { DailyBoards } from './solo/MotDuJourPage';
 
 type SoloTab = 'solo' | 'motmystere' | 'jour' | 'pendu' | 'memoire';
@@ -16,8 +16,8 @@ const SOLO_TABS: { key: SoloTab; label: string }[] = [
 ];
 const PERIODS = [
   { key: 'all', label: 'Depuis toujours' },
-  { key: 'month', label: '30 jours' },
-  { key: 'week', label: '7 jours' },
+  { key: 'month', label: '30 derniers jours' },
+  { key: 'week', label: '7 derniers jours' },
   { key: 'day', label: 'Aujourd’hui' },
 ];
 
@@ -116,7 +116,7 @@ function SoloLeaderboard({ tab, setTab }: { tab: SoloTab; setTab: (t: SoloTab) =
   );
 }
 
-type Tab = 'general' | 'saladier' | 'assassin' | 'loupgarou' | 'imposteur' | 'pression' | 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos' | 'amis';
+type Tab = 'general' | 'amis' | SocialKey | LudoKey;
 const TABS: { key: Tab; label: string }[] = [
   { key: 'general', label: '🌍 Général COMLAAB' },
   { key: 'saladier', label: '🥗 Saladier' },
@@ -124,11 +124,7 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'loupgarou', label: '🐺 Loup-Garou' },
   { key: 'imposteur', label: '🕵️ L’Imposteur' },
   { key: 'pression', label: '🔥 Mot sous Pression' },
-  { key: 'echecs', label: '♟️ Échecs' },
-  { key: 'dames', label: '⚪ Dames' },
-  { key: 'puissance4', label: '🔴 Puissance 4' },
-  { key: 'bataille', label: '🚢 Bataille navale' },
-  { key: 'dominos', label: '🁫 Dominos' },
+  ...LUDO_KEYS.map((k) => ({ key: k as Tab, label: `${GAME_INFO[k].icon} ${GAME_INFO[k].name}` })),
   { key: 'amis', label: '🤝 Entre amis' },
 ];
 
@@ -141,19 +137,22 @@ export default function LeaderboardPage() {
   const [friendsOf, setFriendsOf] = useState(getPseudo);
   const [rows, setRows] = useState<LeaderRow[] | null>(null);
   const [db, setDb] = useState(true);
+  const [period, setPeriod] = useState('all');
 
   useEffect(() => {
     if (family === 'solo') return;
     if (tab === 'amis' && !friendsOf) return setRows([]);
     setRows(null);
-    const q = tab !== 'general' && tab !== 'amis' ? `?game=${tab}` : tab === 'amis' ? `?friendsOf=${encodeURIComponent(friendsOf)}` : '';
-    getJson<{ database: boolean; players: LeaderRow[] }>(`/api/leaderboard${q}`)
+    const q = new URLSearchParams({ period });
+    if (tab === 'amis') q.set('friendsOf', friendsOf);
+    else if (tab !== 'general') q.set('game', tab);
+    getJson<{ database: boolean; players: LeaderRow[] }>(`/api/leaderboard?${q}`)
       .then((r) => {
         setRows(r.players);
         setDb(r.database);
       })
       .catch(() => setRows([]));
-  }, [tab, friendsOf, family]);
+  }, [tab, friendsOf, family, period]);
 
   const submitFriends = (e: FormEvent) => {
     e.preventDefault();
@@ -193,11 +192,19 @@ export default function LeaderboardPage() {
         ))}
       </div>
 
+      <div className="chips" role="group" aria-label="Période">
+        {PERIODS.map((p) => (
+          <button key={p.key} aria-pressed={period === p.key} className={`chip ${period === p.key ? 'on' : ''}`} onClick={() => setPeriod(p.key)}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+
       {tab === 'amis' && (
         <form className="card friends-form" onSubmit={submitFriends}>
           <div>
             <h3>Ton cercle de jeu</h3>
-            <p className="muted small">Classement entre toi et toutes les personnes avec qui tu as déjà joué une partie.</p>
+            <p className="muted small">Classement entre toi et toutes les personnes avec qui tu as déjà joué, amis compris.</p>
           </div>
           <input value={pseudo} onChange={(e) => setPseudo(e.target.value)} placeholder="Ton pseudo" maxLength={24} required />
           <button className="btn primary">Afficher</button>

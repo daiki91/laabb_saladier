@@ -16,6 +16,71 @@
  * (LiveKit, mediasoup) : les règles de canaux ci-dessous restent les mêmes, seuls les jetons changent.
  */
 
+import * as bus from './bus.js';
+import { roomInMemory } from './registry.js';
+
+/*
+ * Plusieurs instances : chacune annonce aux autres ses appareils en vocal (liste complète, à chaque changement puis toutes
+ * les 15 s). Chaque instance recalcule les canaux elle-même avec l'état du salon, et relaie la signalisation par le bus.
+ */
+const elsewhere = new Map(); // code -> Map(instance -> { at, list: [[id, clé]] })
+const announced = new Map(); // code -> dernière liste annoncée
+const FRESH = 40_000;
+
+function remoteVoices(room) {
+  const out = [];
+  for (const { at, list } of elsewhere.get(room.code)?.values() ?? []) {
+    if (Date.now() - at > FRESH) continue;
+    for (const [id, key] of list) if (room.members.has(key)) out.push({ id, member: room.members.get(key) });
+  }
+  return out;
+}
+function announce(room, again = false) {
+  const list = voiceSockets(room).map((s) => [s.id, s.data.member.key]);
+  const sig = JSON.stringify(list);
+  if (!again && sig === (announced.get(room.code) ?? '[]')) return;
+  if (list.length) announced.set(room.code, sig);
+  else announced.delete(room.code);
+  // `ask` : première annonce ici, les autres instances répondent avec la leur
+  send('voice:list', { code: room.code, instance: bus.INSTANCE, list, ask: !again });
+}
+// Les messages d'une négociation doivent arriver dans l'ordre : un envoi à la fois
+let chain = Promise.resolve();
+const send = (type, data) => (chain = chain.then(() => bus.publish(type, data)));
+
+bus.on('voice:list', ({ code, instance, list, ask }) => {
+  const room = roomInMemory(code);
+  if (!room) return;
+  if (!elsewhere.has(code)) elsewhere.set(code, new Map());
+  elsewhere.get(code).set(instance, { at: Date.now(), list });
+  if (ask && voiceSockets(room).length) announce(room, true);
+  syncVoice(room);
+});
+bus.on('voice:signal', ({ code, to, from, key, data }) => {
+  const room = roomInMemory(code);
+  const target = room && [...room.sockets].find((s) => s.id === to);
+  if (target?.data.voice && sameChannel(room, room.members.get(key), target.data.member)) target.emit('voice:signal', { from, data });
+});
+setInterval(() => {
+  for (const code of announced.keys()) {
+    const room = roomInMemory(code);
+    if (!room) announced.delete(code);
+    else announce(room, true);
+  }
+  for (const [code, by] of elsewhere) {
+    const before = by.size;
+    for (const [id, v] of by) if (Date.now() - v.at > FRESH) by.delete(id);
+    if (!by.size) elsewhere.delete(code);
+    if (by.size !== before) syncVoice(roomInMemory(code));
+  }
+}, 15_000).unref();
+
+const sameChannel = (room, a, b) => {
+  const x = voiceRuleFor(room, a);
+  const y = voiceRuleFor(room, b);
+  return Boolean(x && y && x.channel === y.channel);
+};
+
 /** Règle par défaut (Saladier, course…) : tout le salon dans un seul canal ouvert. */
 const DEFAULT_RULE = { channel: 'salon', label: 'Salon', canSpeak: true };
 
@@ -32,14 +97,18 @@ function voiceSockets(room) {
 /** Envoie à chaque appareil connecté au vocal son canal, son droit de parole et ses pairs. */
 export function syncVoice(room) {
   if (!room) return;
-  const inVoice = voiceSockets(room);
-  const rules = new Map(inVoice.map((s) => [s, voiceRuleFor(room, s.data.member)]));
-  for (const s of inVoice) {
-    const rule = rules.get(s);
+  announce(room);
+  const mine = voiceSockets(room);
+  const inVoice = [...mine.map((s) => ({ id: s.id, member: s.data.member, socket: s })), ...remoteVoices(room)];
+  const rules = new Map(inVoice.map((v) => [v, voiceRuleFor(room, v.member)]));
+  for (const me of inVoice) {
+    const s = me.socket;
+    if (!s) continue;
+    const rule = rules.get(me);
     const peers = rule
       ? inVoice
-          .filter((o) => o !== s && o.data.member !== s.data.member && rules.get(o)?.channel === rule.channel)
-          .map((o) => ({ id: o.id, key: o.data.member.key, name: o.data.member.name, canSpeak: Boolean(rules.get(o).canSpeak) }))
+          .filter((o) => o.member.key !== me.member.key && rules.get(o)?.channel === rule.channel)
+          .map((o) => ({ id: o.id, key: o.member.key, name: o.member.name, canSpeak: Boolean(rules.get(o).canSpeak) }))
       : [];
     const payload = { joined: true, id: s.id, channel: rule?.channel ?? null, label: rule?.label ?? 'Vocal fermé', canSpeak: Boolean(rule?.canSpeak), note: rule?.note ?? null, peers };
     const sig = JSON.stringify(payload);
@@ -49,7 +118,7 @@ export function syncVoice(room) {
     }
   }
   // Tout le salon voit qui est dans le vocal (sans détail de canal)
-  const roster = [...new Map(inVoice.map((s) => [s.data.member.key, s.data.member.name])).values()];
+  const roster = [...new Map(inVoice.map((v) => [v.member.key, v.member.name])).values()];
   const rsig = JSON.stringify(roster);
   for (const s of room.sockets) {
     if (s.data.rosterSig === rsig) continue;
@@ -89,14 +158,15 @@ export function setupVoice(io, socket, { onError = console.error } = {}) {
     try {
       const { room, member } = socket.data;
       if (!room || !member || !socket.data.voice || !msg || typeof msg.to !== 'string') return;
-      const target = io.sockets.sockets.get(msg.to);
-      if (!target || target.data.room !== room || !target.data.voice || !target.data.member) return;
-      const a = voiceRuleFor(room, member);
-      const b = voiceRuleFor(room, target.data.member);
-      if (!a || !b || a.channel !== b.channel) return;
       const data = msg.data;
       if (!data || typeof data !== 'object' || JSON.stringify(data).length > 20_000) return;
-      target.emit('voice:signal', { from: socket.id, data });
+      const target = io.sockets.sockets.get(msg.to);
+      if (target) {
+        if (target.data.room === room && target.data.voice && sameChannel(room, member, target.data.member)) target.emit('voice:signal', { from: socket.id, data });
+        return;
+      }
+      const far = remoteVoices(room).find((v) => v.id === msg.to);
+      if (far && sameChannel(room, member, far.member)) send('voice:signal', { code: room.code, to: msg.to, from: socket.id, key: member.key, data });
     } catch (err) {
       onError(err);
     }

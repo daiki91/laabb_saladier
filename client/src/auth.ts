@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { createAuthClient, type VanillaBetterAuthClient } from '@neon/auth';
+import type { VanillaBetterAuthClient } from '@neon/auth';
 import { SERVER_URL } from './socket';
 
 // Neon Auth (Managed Better Auth). L'adresse est fournie par le serveur (/api/config),
@@ -16,7 +16,8 @@ let configPromise: Promise<AuthClient | null> | null = null;
 export function getAuthClient(): Promise<AuthClient | null> {
   configPromise ??= fetch(`${SERVER_URL}/api/config`)
     .then((r) => r.json())
-    .then((cfg: { authUrl: string | null }) => (cfg.authUrl ? createAuthClient(cfg.authUrl) : null))
+    // Chargé seulement si Neon Auth est configuré : la moitié du poids de l'application sinon
+    .then(async (cfg: { authUrl: string | null }) => (cfg.authUrl ? (await import('@neon/auth')).createAuthClient(cfg.authUrl) : null))
     .catch(() => null);
   return configPromise;
 }

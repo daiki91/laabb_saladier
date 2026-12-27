@@ -40,7 +40,12 @@ function statusOf(row, room) {
 
 /** Avec Neon Auth : le monitoring est réservé aux comptes admin. Sans Auth : ouvert. */
 async function requireAdmin(req, res, next) {
-  if (!auth.enabled) return next();
+  if (req.user?.role === 'admin') return next();
+  if (!auth.enabled) {
+    // Ouvert tant qu'aucun administrateur n'a été désigné, réservé ensuite
+    const { rows } = await db.query(`SELECT 1 FROM users WHERE role = 'admin' LIMIT 1`).catch(() => ({ rows: [] }));
+    return rows.length ? res.status(401).json({ error: 'Connecte-toi avec un compte administrateur.' }) : next();
+  }
   try {
     const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
     req.user = await auth.verifyToken(token);

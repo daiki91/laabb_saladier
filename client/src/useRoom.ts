@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
-import { clearToken, emit, getToken, socket } from './socket';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ROOM_PATH } from './pages/shared';
+import { voice } from './voice';
+import { clearToken, emit, getToken, saveToken, socket } from './socket';
 import type { GameState } from './types';
 
-export type RoomStatus = 'connecting' | 'need-join' | 'not-found' | 'kicked' | 'ok';
+export type RoomStatus = 'connecting' | 'need-join' | 'not-found' | 'kicked' | 'closed' | 'ok';
 
 export interface RoomEvents {
   resume: string;
@@ -17,10 +20,13 @@ export function useRoom(code: string, mode: 'member' | 'screen' = 'member') {
 }
 
 export function useGameRoom<T extends { serverNow: number }>(code: string, events: RoomEvents, mode: 'member' | 'screen' = 'member') {
+  const nav = useNavigate();
   const [state, setState] = useState<T | null>(null);
   const [status, setStatus] = useState<RoomStatus>('connecting');
   const [offset, setOffset] = useState(0);
   const [online, setOnline] = useState(socket.connected);
+  const tries = useRef(0);
+  const retry = useRef<number>(undefined);
 
   const enter = useCallback(async () => {
     if (mode === 'screen') {
@@ -28,18 +34,27 @@ export function useGameRoom<T extends { serverNow: number }>(code: string, event
       setStatus(r.ok ? 'ok' : 'not-found');
       return;
     }
+    // Sans jeton local, la session peut suffire : autre appareil, navigateur vidé…
     const token = getToken(code);
-    if (!token) return setStatus('need-join');
     const r = await emit(events.resume, { code, token });
-    if (r.ok) setStatus('ok');
-    else if (r.error === 'TOKEN_INVALID') {
+    if (r.ok) {
+      if (r.token) saveToken(code, r.token);
+      tries.current = 0;
+      setStatus('ok');
+    } else if (r.error === 'TOKEN_INVALID') {
       clearToken(code);
       setStatus('need-join');
     } else if (r.error === 'ROOM_NOT_FOUND') {
-      clearToken(code);
-      setStatus('not-found');
+      // Le salon a peut-être changé de jeu pendant l'absence : même code, autre page
+      const found = (await emit('room:lookup', { code })) as { ok: boolean; game?: string };
+      const path = found.ok && found.game ? ROOM_PATH[found.game as keyof typeof ROOM_PATH] : null;
+      if (path && !location.pathname.startsWith(path)) return nav(`${path}${code}`, { replace: true });
+      // Après une coupure, on peut tomber sur un serveur qui vient de démarrer : quelques essais avant de conclure.
+      // Le jeton est gardé : la place reste valable si le salon réapparaît.
+      if (token && tries.current++ < 4) retry.current = window.setTimeout(() => socket.disconnect().connect(), 700 * tries.current);
+      else setStatus(token ? 'not-found' : 'need-join');
     }
-  }, [code, mode, events.resume]);
+  }, [code, mode, events.resume, nav]);
 
   useEffect(() => {
     const onState = (s: T) => {
@@ -51,23 +66,37 @@ export function useGameRoom<T extends { serverNow: number }>(code: string, event
       enter();
     };
     const onDisconnect = () => setOnline(false);
-    const onKicked = () => {
+    const onKicked = (why?: { reason?: string }) => {
       clearToken(code);
-      setStatus('kicked');
+      setStatus(why?.reason === 'closed' ? 'closed' : 'kicked');
       setState(null);
     };
+    // L'hôte a choisi un autre jeu : tout le monde suit, sans quitter le vocal
+    const onMoved = (m: { code: string; kind: string }) => {
+      const path = ROOM_PATH[m.kind as keyof typeof ROOM_PATH];
+      if (m.code !== code || !path) return;
+      if (mode === 'screen') return setStatus('not-found');
+      if (location.pathname.startsWith(path)) return void enter();
+      voice.keep();
+      nav(`${path}${code}`, { replace: true });
+    };
+    socket.on('room:moved', onMoved);
     socket.on(events.state, onState);
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on('kicked', onKicked);
+    // La connexion a pu s'ouvrir entre l'affichage et cet effet
+    setOnline(socket.connected);
     if (socket.connected) enter();
     return () => {
+      clearTimeout(retry.current);
+      socket.off('room:moved', onMoved);
       socket.off(events.state, onState);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off('kicked', onKicked);
     };
-  }, [code, enter]);
+  }, [code, enter, mode, nav, events.state]);
 
   return { state, status, setStatus, offset, online };
 }

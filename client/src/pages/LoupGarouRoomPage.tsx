@@ -8,6 +8,8 @@ import { LG_SPECIALS } from './LoupGarouHome';
 import { JoinForm } from './RoomPage';
 import { useVibrateOn, useWakeLock } from '../mobile';
 import VoicePanel from '../components/VoicePanel';
+import SalonBar from '../components/SalonBar';
+import { Waiting, goneTitle } from '../components/ui';
 
 const EVENTS: RoomEvents = { resume: 'loupgarou:resume', state: 'loupgarou:state' };
 type Act = (type: string, payload?: unknown) => Promise<boolean>;
@@ -769,11 +771,11 @@ export default function LoupGarouRoomPage() {
   }, []);
 
   if (status === 'need-join') return <JoinForm code={code} event="loupgarou:join" game="Loup-Garou" onJoined={() => setStatus('ok')} />;
-  if (status === 'not-found' || status === 'kicked')
+  if (status === 'not-found' || status === 'kicked' || status === 'closed')
     return (
       <div className="center-screen">
         <div className="card narrow">
-          <h2>{status === 'kicked' ? 'Tu as été retiré du village' : 'Village introuvable'}</h2>
+          <h2>{goneTitle(status)}</h2>
           <Link className="btn primary" to="/loupgarou">
             Retour au Loup-Garou
           </Link>
@@ -803,6 +805,8 @@ export default function LoupGarouRoomPage() {
         </span>
       </header>
       {!online && <div className="banner">Connexion perdue… reconnexion en cours</div>}
+      <Waiting s={s} />
+      <SalonBar s={s} act={act} />
       <main>{s.me.role === 'admin' ? <AdminView s={s} act={act} offset={offset} /> : <PlayerView s={s} act={act} offset={offset} />}</main>
       {(s.phase === 'lobby' || s.phase === 'finished') && (
         <div className="promo-wrap">

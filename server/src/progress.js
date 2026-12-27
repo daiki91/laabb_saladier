@@ -1,7 +1,7 @@
 import express from 'express';
 import * as db from './db.js';
 import { normalize } from './game.js';
-import { SOLO_GAMES } from './matches.js';
+import { LUDO_GAMES, SOLO_GAMES, winStreaks } from './matches.js';
 import { streaksOf } from './solo.js';
 import { rewardsOf } from './ludo/parcours.js';
 
@@ -23,8 +23,16 @@ export const levelOf = (xp) => {
   return { level: n, from: 50 * n * (n - 1), to: 50 * (n + 1) * n };
 };
 
+const winsAt = (g) => (s) => s.byGame[g]?.wins ?? 0;
 const BADGES = [
   { key: 'premiers_pas', icon: '👣', label: 'Premiers pas', desc: 'Terminer une première partie', target: 1, of: (s) => s.played },
+  { key: 'dix_victoires', icon: '🥇', label: 'Dix victoires', desc: 'Gagner 10 parties', target: 10, of: (s) => s.wins },
+  { key: 'cinquante_parties', icon: '🎮', label: 'Habitué', desc: 'Terminer 50 parties', target: 50, of: (s) => s.played },
+  { key: 'cent_parties', icon: '💯', label: 'Centurion', desc: 'Terminer 100 parties', target: 100, of: (s) => s.played },
+  { key: 'serie_cinq', icon: '🌟', label: 'Imbattable', desc: 'Gagner 5 parties d’affilée', target: 5, of: (s) => s.bestStreak },
+  { key: 'maitre_scrabble', icon: '🔠', label: 'Maître du Scrabble', desc: 'Gagner 10 parties de Scrabble', target: 10, of: winsAt('scrabble') },
+  { key: 'champion_p4', icon: '🔴', label: 'Champion de Puissance 4', desc: 'Gagner 10 parties de Puissance 4', target: 10, of: winsAt('puissance4') },
+  { key: 'stratege_dames', icon: '⚪', label: 'Stratège des dames', desc: 'Gagner 10 parties de dames', target: 10, of: winsAt('dames') },
   { key: 'esprit_vif', icon: '⚡', label: 'Esprit vif', desc: 'Trouver 10 mots mystères', target: 10, of: (s) => s.mysteryWins },
   { key: 'fidele', icon: '📅', label: 'Fidèle', desc: 'Jouer le mot du jour 7 jours de suite', target: 7, of: (s) => s.daily.playBest },
   { key: 'en_feu', icon: '🔥', label: 'En feu', desc: 'Trouver le mot du jour 5 jours d’affilée', target: 5, of: (s) => s.daily.best },
@@ -38,13 +46,19 @@ const BADGES = [
   { key: 'roi_soiree', icon: '🎉', label: 'Roi de la soirée', desc: 'Finir premier d’une soirée jeux', target: 1, of: (s) => s.rewardBadges.filter((b) => b === 'roi_soiree').length },
   { key: 'explorateur', icon: '🗺️', label: 'Explorateur', desc: 'Terminer 3 parcours', target: 3, of: (s) => s.journeys },
 ];
-const LUDO = ['echecs', 'dames', 'puissance4', 'bataille', 'dominos', 'backgammon', 'chevaux', 'scrabble', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
+const LUDO = LUDO_GAMES;
 
 export const router = express.Router();
 
 router.get('/players/:name/progress', async (req, res) => {
   try {
     const key = normalize(req.params.name);
+    const hidden = await db.query(
+      `SELECT 1 FROM users u WHERE u.name_key = $1 AND u.kind = 'member' AND u.privacy <> 'public' AND u.id IS DISTINCT FROM $2
+          AND (u.privacy = 'prive' OR NOT EXISTS (SELECT 1 FROM friendships f WHERE f.user_a = LEAST(u.id, $2) AND f.user_b = GREATEST(u.id, $2) AND f.status = 'accepted'))`,
+      [key, req.user?.id ?? null],
+    );
+    if (hidden.rows.length && req.user?.role !== 'admin') return res.status(403).json({ error: 'Ce joueur garde ses statistiques privées.' });
     const { rows } = await db.query(
       `SELECT m.game, m.details, p.result, p.points, p.stats
          FROM match_players p JOIN matches m ON m.id = p.match_id
@@ -74,6 +88,7 @@ router.get('/players/:name/progress', async (req, res) => {
       if (r.game === 'pression') s.challengesWon += Number(r.stats?.challengesWon) || 0;
     }
     s.daily = streaksOf(dailyDays);
+    s.bestStreak = winStreaks(rows.map((r) => r.result)).best;
     // Récompenses des parcours, tournois et soirées
     const rw = db.enabled ? await rewardsOf(key) : { xp: 0, coins: 0, list: [] };
     s.xp += rw.xp;

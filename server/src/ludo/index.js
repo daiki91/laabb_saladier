@@ -6,7 +6,10 @@ import { connect4 } from './connect4.js';
 import { couleurs } from './couleurs.js';
 import { dessin } from './dessin.js';
 import { dominoes } from './dominoes.js';
+import { gomoku } from './gomoku.js';
 import { ludo } from './ludo.js';
+import { morpion } from './morpion.js';
+import { othello } from './othello.js';
 import { quiz } from './quiz.js';
 import { rami } from './rami.js';
 import { rummikub } from './rummikub.js';
@@ -17,6 +20,9 @@ export const LUDO_ENGINES = {
   echecs: chess,
   dames: checkers,
   puissance4: connect4,
+  morpion,
+  othello,
+  gomoku,
   bataille: battleship,
   dominos: dominoes,
   backgammon,

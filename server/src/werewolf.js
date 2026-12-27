@@ -1,8 +1,7 @@
 import { randomUUID, randomInt } from 'node:crypto';
 import { werewolfRooms, newCode } from './registry.js';
 import { GameError, normalize } from './game.js';
-import { recordMatch } from './matches.js';
-import * as db from './db.js';
+import { SavedRoom } from './saved-room.js';
 
 /*
  * LOUP-GAROU (inspiré des Loups-Garous de Thiercelieux)
@@ -135,10 +134,12 @@ const PHASES = {
 };
 const CHAT_MAX = 150;
 
-export class WerewolfRoom {
-  constructor({ name, adminName, adminUser = null, settings = {} }) {
+export class WerewolfRoom extends SavedRoom {
+  constructor({ name, adminName, adminUser = null, settings = {}, code = null, restore = null, live = false }) {
+    super();
     this.kind = 'loupgarou';
-    this.code = newCode();
+    if (restore) return void this.hydrate(restore, live);
+    this.code = code ?? newCode(); // `code` : le salon change de jeu et garde son code
     this.name = clean(name).slice(0, 40) || 'Village de Thiercelieux';
     this.adminUser = adminUser;
     this.settings = {
@@ -150,9 +151,6 @@ export class WerewolfRoom {
       reveal: 'death', // death = rôle révélé à la mort ; end = seulement en fin de partie
     };
     this.members = new Map();
-    this.sockets = new Set();
-    this.timer = null;
-    this.onChange = () => {};
     this.lastActivity = Date.now();
     this.updateSettings(settings);
     const admin = this.#newMember(adminName, 'admin');
@@ -161,7 +159,7 @@ export class WerewolfRoom {
   }
 
   #reset() {
-    clearTimeout(this.timer);
+    this.disarm();
     this.id = randomUUID();
     this.phase = 'lobby';
     this.roles = new Map(); // key -> rôle (SECRET)
@@ -239,12 +237,33 @@ export class WerewolfRoom {
   }
 
   kick(key) {
-    if (this.phase !== 'lobby') fail('On ne peut retirer un joueur qu’en salle d’attente.');
+    if (this.phase !== 'lobby' && this.phase !== 'finished') fail('On ne peut retirer un joueur qu’entre deux parties.');
     const m = this.members.get(key);
     if (!m || m.role === 'admin') fail('Joueur introuvable.');
     this.members.delete(key);
     this.addLog(`${m.name} a quitté le village.`);
     return m;
+  }
+
+  /** Le meneur ne joue pas : en pleine partie, seul un mort ou un spectateur peut prendre sa place. */
+  canHost(m) {
+    return this.phase === 'lobby' || this.phase === 'finished' || !this.inGame(m.key) || !m.alive;
+  }
+  transferHost(key, auto = false) {
+    const m = this.members.get(key);
+    if (!m || key === this.adminKey) fail('Joueur introuvable.');
+    const old = this.members.get(this.adminKey);
+    if (old) old.role = this.phase === 'lobby' || this.inGame(old.key) ? 'player' : 'spectator';
+    m.role = 'admin';
+    this.adminKey = key;
+    this.addLog(`👑 ${m.name} est le nouveau meneur${auto ? ' (le précédent est parti)' : ''}.`);
+  }
+  /** Meneur parti et tout le monde encore en jeu : la nuit tombe toute seule. */
+  autopilot() {
+    if (this.winner || !['roles', 'verdict'].includes(this.phase)) return false;
+    this.addLog('Le meneur est absent : la partie continue toute seule.');
+    this.startNight();
+    return true;
   }
 
   setReady(key, ready) {
@@ -293,23 +312,24 @@ export class WerewolfRoom {
 
   /* ---------- chronomètre ---------- */
 
-  #arm(seconds, then) {
-    clearTimeout(this.timer);
-    this.endsAt = Date.now() + seconds * 1000;
-    this.timer = setTimeout(() => {
-      try {
-        then();
-      } catch (err) {
-        console.error('[loup-garou]', err);
-      }
-      this.onChange();
-    }, seconds * 1000 + 50);
+  /** Les étapes de la nuit contiennent des fonctions : on enregistre leurs noms. */
+  snapshot() {
+    return { ...super.snapshot(), step: this.step?.key ?? null, steps: this.steps?.map((x) => x.key) ?? null };
+  }
+  hydrate(snap, live) {
+    const of = (key) => NIGHT_STEPS.find((x) => x.key === key) ?? null;
+    super.hydrate({ ...snap, step: of(snap.step), steps: snap.steps?.map(of) ?? null }, live);
   }
 
-  #disarm() {
-    clearTimeout(this.timer);
-    this.timer = null;
-    this.endsAt = null;
+  onDue(step) {
+    switch (step) {
+      case 'etape':
+        return this.#nextStep();
+      case 'vote':
+        return this.#toVote();
+      case 'verdict':
+        return this.#closeVote();
+    }
   }
 
   /* ---------- début de partie ---------- */
@@ -325,7 +345,7 @@ export class WerewolfRoom {
     const cards = shuffle(deck);
     this.roles = new Map(shuffle(players.map((p) => p.key)).map((k, i) => [k, cards[i]]));
     for (const [k, r] of this.roles)
-      db.write('INSERT INTO game_roles (game, game_id, name_key, role) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', ['loupgarou', this.id, k, r]);
+      this.later('INSERT INTO game_roles (game, game_id, name_key, role) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING', ['loupgarou', this.id, k, r]);
     for (const p of players) {
       p.alive = true;
       p.seenRole = false;
@@ -346,7 +366,7 @@ export class WerewolfRoom {
   startNight() {
     if (this.phase !== 'roles' && this.phase !== 'verdict' && this.phase !== 'day') fail('Impossible de faire tomber la nuit maintenant.');
     if (this.winner) fail('La partie est terminée.');
-    this.#disarm();
+    this.disarm();
     this.nightNumber++;
     this.phase = 'night';
     this.votes = new Map();
@@ -377,24 +397,24 @@ export class WerewolfRoom {
     if (!this.step) return this.#resolveNight();
     const actors = this.living(this.step.role);
     if (actors.length) {
-      this.#arm(this.settings.nightSeconds, () => this.#nextStep());
+      this.arm(this.settings.nightSeconds, 'etape');
     } else {
       // Rôle mort : on simule une durée réaliste pour ne rien trahir.
-      this.#arm(6 + randomInt(7), () => this.#nextStep());
+      this.arm(6 + randomInt(7), 'etape');
     }
   }
 
   #maybeAdvance() {
     if (this.phase === 'night' && this.step?.done?.(this)) {
-      this.#disarm();
+      this.disarm();
       // court délai pour que l'action ne se voie pas instantanément
-      this.#arm(2, () => this.#nextStep());
+      this.arm(2, 'etape');
     }
   }
 
   skipStep() {
     if (this.phase !== 'night') fail('Ce n’est pas la nuit.');
-    this.#disarm();
+    this.disarm();
     this.#nextStep();
   }
 
@@ -418,7 +438,7 @@ export class WerewolfRoom {
     if (!Array.isArray(targets) || targets.length !== 2 || targets[0] === targets[1]) fail('Choisis deux joueurs différents.');
     targets.forEach((t) => this.#target(t, { allowSelf: true }));
     this.lovers = [...targets];
-    db.write('INSERT INTO game_events (game, game_id, round, type, actor_key, target_key) VALUES ($1, $2, $3, $4, $5, $6)', ['loupgarou', this.id, this.nightNumber, 'cupidon', key, targets.join(',')]);
+    this.later('INSERT INTO game_events (game, game_id, round, type, actor_key, target_key) VALUES ($1, $2, $3, $4, $5, $6)', ['loupgarou', this.id, this.nightNumber, 'cupidon', key, targets.join(',')]);
     this.#maybeAdvance();
   }
 
@@ -437,7 +457,7 @@ export class WerewolfRoom {
     const role = this.roles.get(t.key);
     this.night.inspected = t.key;
     this.visions.push({ night: this.nightNumber, name: t.name, team: ROLES[role].team });
-    db.write('INSERT INTO game_events (game, game_id, round, type, actor_key, target_key) VALUES ($1, $2, $3, $4, $5, $6)', ['loupgarou', this.id, this.nightNumber, 'voyante', key, t.key]);
+    this.later('INSERT INTO game_events (game, game_id, round, type, actor_key, target_key) VALUES ($1, $2, $3, $4, $5, $6)', ['loupgarou', this.id, this.nightNumber, 'voyante', key, t.key]);
     this.#maybeAdvance();
   }
 
@@ -469,7 +489,7 @@ export class WerewolfRoom {
   }
 
   #resolveNight() {
-    this.#disarm();
+    this.disarm();
     const n = this.night;
     const deaths = [];
     if (n.victim && !n.saved) this.#kill(n.victim, 'loups', deaths);
@@ -487,7 +507,7 @@ export class WerewolfRoom {
         : `☀ Jour ${this.dayNumber} : miracle, personne n’est mort cette nuit !`,
     );
     if (this.#checkVictory()) return;
-    this.#arm(this.settings.debateSeconds, () => this.#toVote());
+    this.arm(this.settings.debateSeconds, 'vote');
   }
 
   /** Mort d'un joueur + chagrin d'amour. Les causes nocturnes restent secrètes (« mort cette nuit »). */
@@ -497,7 +517,7 @@ export class WerewolfRoom {
     m.alive = false;
     const round = this.phase === 'night' ? this.nightNumber : this.dayNumber;
     this.eliminations.push({ key, cause, round, phase: this.phase === 'night' ? 'nuit' : 'jour' });
-    db.write('INSERT INTO game_eliminations (game, game_id, round, name_key, cause) VALUES ($1, $2, $3, $4, $5)', ['loupgarou', this.id, round, key, cause]);
+    this.later('INSERT INTO game_eliminations (game, game_id, round, name_key, cause) VALUES ($1, $2, $3, $4, $5)', ['loupgarou', this.id, round, key, cause]);
     if (this.settings.reveal === 'death') this.revealed.set(key, this.roles.get(key));
     out.push({ key, cause });
     this.votes.delete(key);
@@ -515,10 +535,10 @@ export class WerewolfRoom {
 
   #toVote() {
     if (this.phase !== 'day') return;
-    this.#disarm();
+    this.disarm();
     this.phase = 'vote';
     this.votes = new Map();
-    this.#arm(this.settings.voteSeconds, () => this.#closeVote());
+    this.arm(this.settings.voteSeconds, 'verdict');
     this.addLog('🗳 Le village passe au vote.');
   }
 
@@ -543,11 +563,11 @@ export class WerewolfRoom {
 
   #closeVote() {
     if (this.phase !== 'vote') return;
-    this.#disarm();
+    this.disarm();
     const tally = new Map();
     for (const [voter, target] of this.votes) {
       tally.set(target, (tally.get(target) ?? 0) + 1);
-      db.write('INSERT INTO game_votes (game, game_id, round, voter_key, target_key) VALUES ($1, $2, $3, $4, $5)', ['loupgarou', this.id, this.dayNumber, voter, target]);
+      this.later('INSERT INTO game_votes (game, game_id, round, voter_key, target_key) VALUES ($1, $2, $3, $4, $5)', ['loupgarou', this.id, this.dayNumber, voter, target]);
     }
     const sorted = [...tally].sort((a, b) => b[1] - a[1]);
     const tie = sorted.length > 1 && sorted[1][1] === sorted[0][1];
@@ -589,7 +609,7 @@ export class WerewolfRoom {
   finish(winner = null, reason = 'Partie arrêtée par l’administrateur.') {
     if (this.phase === 'lobby') fail('La partie n’a pas commencé.');
     if (this.phase === 'finished') return;
-    this.#disarm();
+    this.disarm();
     this.phase = 'finished';
     this.step = null;
     this.winner = winner;
@@ -625,7 +645,7 @@ export class WerewolfRoom {
       prev = p.points;
       p.rank = rank;
     });
-    recordMatch({
+    this.record({
       id: this.id,
       game: 'loupgarou',
       roomCode: this.code,
@@ -731,7 +751,7 @@ export class WerewolfRoom {
         .map((m) => ({
           key: m.key,
           name: m.name,
-          connected: m.sockets > 0,
+          connected: this.isOnline(m),
           spectator: m.role === 'spectator' || (this.phase !== 'lobby' && !this.inGame(m.key)),
           ready: m.ready,
           seenRole: m.seenRole,
@@ -826,7 +846,7 @@ setInterval(() => {
   const limit = Date.now() - 12 * 3600_000;
   for (const [code, room] of werewolfRooms) {
     if (room.sockets.size === 0 && room.lastActivity < limit) {
-      clearTimeout(room.timer);
+      room.dispose();
       werewolfRooms.delete(code);
     }
   }

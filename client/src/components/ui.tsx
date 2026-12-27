@@ -3,6 +3,20 @@ import type { GameState, Turn } from '../types';
 
 export type Act = (type: string, payload?: unknown) => Promise<boolean>;
 
+/** Partie retrouvée après une coupure du serveur : le chrono est gelé, on dit qui on attend. */
+export function Waiting({ s }: { s: object }) {
+  const names = (s as { waiting?: string[] | null }).waiting;
+  if (!names) return null;
+  return (
+    <div className="banner" role="status">
+      Partie retrouvée après une coupure, chrono en pause. {names.length > 0 && `On attend ${names.join(', ')}. `}La partie repart dès que tout le monde est là, ou 30 s après le premier retour.
+    </div>
+  );
+}
+
+/** Pourquoi on n'est plus dans le salon. */
+export const goneTitle = (status: string) => (status === 'kicked' ? 'Tu as été retiré du salon' : status === 'closed' ? 'Ce salon a été fermé' : 'Salon introuvable');
+
 /** Temps restant calculé à partir de l'heure du serveur (source de vérité). */
 export function useRemaining(turn: Turn | null, offset: number) {
   const [now, setNow] = useState(() => Date.now());

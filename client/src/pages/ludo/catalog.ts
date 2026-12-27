@@ -2,20 +2,20 @@ import type { LudoGame, LudoMode, LudoSettings } from '../../types';
 
 /** Catégories de la ludothèque. */
 export const CATEGORIES: { key: string; label: string; icon: string; blurb: string; games: { key: string; name: string; icon: string; soon?: boolean; link?: string }[] }[] = [
-  { key: 'strategie', label: 'Stratégie', icon: '♟️', blurb: 'Réflexion pure, à deux ou en consultation.', games: [{ key: 'echecs', name: 'Échecs', icon: '♟️' }, { key: 'dames', name: 'Dames', icon: '⚪' }] },
-  { key: 'affrontement', label: 'Affrontement', icon: '⚔️', blurb: 'Parties rapides et face-à-face.', games: [{ key: 'puissance4', name: 'Puissance 4', icon: '🔴' }, { key: 'bataille', name: 'Bataille navale', icon: '🚢' }] },
+  { key: 'strategie', label: 'Stratégie', icon: '♟️', blurb: 'Réflexion pure, à deux ou en consultation.', games: [{ key: 'echecs', name: 'Échecs', icon: '♟️' }, { key: 'dames', name: 'Dames', icon: '⚪' }, { key: 'othello', name: 'Othello', icon: '⚫' }] },
+  { key: 'affrontement', label: 'Affrontement', icon: '⚔️', blurb: 'Parties rapides et face-à-face.', games: [{ key: 'morpion', name: 'Morpion', icon: '⭕' }, { key: 'puissance4', name: 'Puissance 4', icon: '🔴' }, { key: 'gomoku', name: 'Gomoku', icon: '✳️' }, { key: 'bataille', name: 'Bataille navale', icon: '🚢' }] },
   { key: 'plateau', label: 'Jeux de plateau', icon: '🎲', blurb: 'Dés, pions et lettres.', games: [{ key: 'backgammon', name: 'Backgammon', icon: '🎲' }, { key: 'chevaux', name: 'Ludo / Petits chevaux', icon: '🐎' }, { key: 'scrabble', name: 'Scrabble', icon: '🔠' }, { key: 'dominos', name: 'Dominos', icon: '🁫' }] },
   { key: 'cartes', label: 'Jeux de cartes', icon: '🃏', blurb: 'Chaque jeu a son propre moteur de règles.', games: [{ key: 'couleurs', name: 'Couleurs (type UNO)', icon: '🃏' }, { key: 'rami', name: 'Rami', icon: '🂡' }, { key: 'rummikub', name: 'Rummikub', icon: '🀄' }] },
   { key: 'creatif', label: 'Jeux créatifs', icon: '✏️', blurb: 'Dessiner, faire deviner, rire.', games: [{ key: 'dessin', name: 'Dessiner et deviner', icon: '✏️' }, { key: 'imposteur', name: 'L’Imposteur', icon: '🕵️', link: '/imposteur' }] },
   { key: 'quiz', label: 'Quiz', icon: '❓', blurb: 'Culture générale, en duel ou en équipes.', games: [{ key: 'quiz', name: 'Quiz en duel', icon: '❓' }, { key: 'pression', name: 'Le Mot sous Pression', icon: '🔥', link: '/pression' }] },
 ];
 
-export const LUDO_GAMES: LudoGame[] = ['echecs', 'dames', 'puissance4', 'bataille', 'backgammon', 'chevaux', 'scrabble', 'dominos', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
-export const MAX_PLAYERS: Record<LudoGame, number> = { echecs: 2, dames: 2, puissance4: 2, bataille: 2, backgammon: 2, chevaux: 4, scrabble: 4, dominos: 4, couleurs: 8, rami: 4, rummikub: 4, dessin: 8, quiz: 4 };
+export const LUDO_GAMES: LudoGame[] = ['puissance4', 'morpion', 'othello', 'gomoku', 'dames', 'echecs', 'bataille', 'backgammon', 'chevaux', 'scrabble', 'dominos', 'couleurs', 'rami', 'rummikub', 'dessin', 'quiz'];
+export const MAX_PLAYERS: Record<LudoGame, number> = { echecs: 2, dames: 2, puissance4: 2, morpion: 2, othello: 2, gomoku: 2, bataille: 2, backgammon: 2, chevaux: 4, scrabble: 4, dominos: 4, couleurs: 8, rami: 4, rummikub: 4, dessin: 8, quiz: 4 };
 /** Jeux sans IA d'entraînement (il faut des humains) */
 export const NO_BOT: Partial<Record<LudoGame, boolean>> = { scrabble: true, dessin: true };
 /** Jeux avec temps par tour */
-export const TURN_TIMER: Partial<Record<LudoGame, boolean>> = { backgammon: true, chevaux: true, scrabble: true, couleurs: true, rami: true, rummikub: true };
+export const TURN_TIMER: Partial<Record<LudoGame, boolean>> = { dames: true, puissance4: true, morpion: true, othello: true, gomoku: true, backgammon: true, chevaux: true, scrabble: true, couleurs: true, rami: true, rummikub: true };
 
 export const MODE_INFO: Record<LudoMode, { label: string; icon: string; desc: string }> = {
   duel: { label: '1 contre 1', icon: '🆚', desc: 'Face-à-face : chacun son camp.' },
@@ -27,6 +27,9 @@ export const GAME_MODES: Record<LudoGame, LudoMode[]> = {
   echecs: ['duel', 'equipes'],
   dames: ['duel', 'equipes'],
   puissance4: ['duel', 'equipes'],
+  morpion: ['duel'],
+  othello: ['duel', 'equipes'],
+  gomoku: ['duel', 'equipes'],
   bataille: ['duel', 'equipes'],
   dominos: ['duel', 'multi', 'equipes'],
   backgammon: ['duel'],
@@ -40,14 +43,17 @@ export const GAME_MODES: Record<LudoGame, LudoMode[]> = {
 };
 
 /** Peut-on se concerter entre partenaires sans tricher ? */
-export const TEAM_TALK: Record<LudoGame, boolean> = { echecs: true, dames: true, puissance4: true, bataille: true, dominos: false, backgammon: false, chevaux: true, scrabble: false, couleurs: false, rami: false, rummikub: false, dessin: true, quiz: true };
-export const HAS_CLOCK: Record<LudoGame, boolean> = { echecs: true, dames: true, puissance4: false, bataille: false, dominos: false, backgammon: true, chevaux: false, scrabble: false, couleurs: false, rami: false, rummikub: false, dessin: false, quiz: false };
+export const TEAM_TALK: Record<LudoGame, boolean> = { echecs: true, dames: true, puissance4: true, morpion: false, othello: true, gomoku: true, bataille: true, dominos: false, backgammon: false, chevaux: true, scrabble: false, couleurs: false, rami: false, rummikub: false, dessin: true, quiz: true };
+export const HAS_CLOCK: Record<LudoGame, boolean> = { echecs: true, dames: true, puissance4: false, morpion: false, othello: true, gomoku: true, bataille: false, dominos: false, backgammon: true, chevaux: false, scrabble: false, couleurs: false, rami: false, rummikub: false, dessin: false, quiz: false };
 
 /** Comment se joue le 2 contre 2 dans chaque jeu. */
 export const TEAM_RULE: Record<LudoGame, string> = {
   echecs: 'Échecs en consultation : les deux partenaires jouent les mêmes pièces et peuvent se concerter.',
   dames: 'Les deux partenaires jouent le même camp et peuvent se concerter.',
+  morpion: 'Le morpion se joue à deux.',
   puissance4: 'Chaque équipe a une couleur ; les partenaires se concertent avant de poser.',
+  othello: 'Les deux partenaires jouent la même couleur et peuvent se concerter.',
+  gomoku: 'Les deux partenaires posent les pierres de la même couleur et peuvent se concerter.',
   bataille: 'Flotte commune : les partenaires placent les navires et visent ensemble.',
   dominos: 'Partenaires face à face, points mis en commun. Parler de son jeu est interdit : pas de chat d’équipe.',
   backgammon: '',
@@ -60,7 +66,7 @@ export const TEAM_RULE: Record<LudoGame, string> = {
   quiz: 'Les points des partenaires s’additionnent ; concertez-vous avant de répondre.',
 };
 
-export type OptionDef = { key: string; label: string; choices: { value: string | number | boolean; label: string }[]; only?: LudoMode[] };
+export type OptionDef = { key: string; label: string; choices: { value: string | number | boolean; label: string }[]; only?: LudoMode[]; when?: [string, unknown] };
 
 export const GAME_OPTIONS = {
   echecs: [
@@ -93,7 +99,13 @@ export const GAME_OPTIONS = {
       ],
     },
   ],
+  morpion: [
+    { key: 'form', label: 'Grille', choices: [{ value: 'classique', label: 'Classique 3 × 3' }, { value: 'glissant', label: 'Glissant (trois signes chacun, le plus ancien s’efface)' }, { value: 'grand', label: 'Grande 5 × 5, quatre à aligner' }] },
+    { key: 'rounds', label: 'Manches', choices: [{ value: 1, label: 'Une seule' }, { value: 3, label: 'En 3 manches' }, { value: 5, label: 'En 5 manches' }] },
+    { key: 'first', label: 'Qui commence', choices: [{ value: 'hasard', label: 'Au hasard' }, { value: 'hote', label: 'L’hôte' }] },
+  ],
   puissance4: [
+    { key: 'rounds', label: 'Manches', choices: [{ value: 1, label: 'Une seule' }, { value: 3, label: 'En 3 manches' }, { value: 5, label: 'En 5 manches' }] },
     {
       key: 'grid',
       label: 'Grille',
@@ -205,7 +217,15 @@ Object.assign(GAME_OPTIONS, {
     { key: 'captures', label: 'Captures', choices: [{ value: true, label: 'Oui' }, { value: false, label: 'Non' }] },
     { key: 'safe', label: 'Cases protégées', choices: [{ value: true, label: 'Oui (départs et étoiles)' }, { value: false, label: 'Non' }] },
   ],
+  othello: [{ key: 'show', label: 'Cases jouables', choices: [{ value: true, label: 'Cases jouables affichées' }, { value: false, label: 'Cases cachées (plus difficile)' }] }],
+  gomoku: [
+    { key: 'variant', label: 'Règles', choices: [{ value: 'classique', label: 'Classiques' }, { value: 'avance', label: 'Avancées' }] },
+    { key: 'size', label: 'Plateau', when: ['variant', 'avance'], choices: [{ value: 13, label: '13 × 13' }, { value: 15, label: '15 × 15' }, { value: 19, label: '19 × 19' }] },
+    { key: 'exact', label: 'Six pierres alignées', when: ['variant', 'avance'], choices: [{ value: false, label: 'Six alignées gagnent aussi' }, { value: true, label: 'Cinq exactement' }] },
+    { key: 'opening', label: 'Ouverture', when: ['variant', 'avance'], choices: [{ value: 'libre', label: 'Ouverture libre' }, { value: 'pro', label: 'Ouverture pro (premières pierres imposées)' }] },
+  ],
   scrabble: [
+    { key: 'check', label: 'Vérification des mots', when: ['variant', 'classique'], choices: [{ value: 'auto', label: 'Mots vérifiés aussitôt' }, { value: 'contestation', label: 'Mots contestables par l’adversaire' }] },
     { key: 'lang', label: 'Dictionnaire', choices: [{ value: 'fr', label: '🇫🇷 Français' }, { value: 'en', label: '🇬🇧 Anglais' }] },
     { key: 'variant', label: 'Variante', choices: [{ value: 'classique', label: 'Classique' }, { value: 'libre', label: 'Libre entre amis (sans dictionnaire)' }, { value: 'defi', label: 'Défi de vocabulaire (4 lettres min.)' }] },
   ],
@@ -244,6 +264,7 @@ export const DEFAULT_SETTINGS: LudoSettings = {
   turnTime: 0,
   absence: 5,
   botLevel: 'moyen',
+  spectators: true,
 };
 
 export function summaryOf(s: LudoSettings, label: string) {
@@ -253,7 +274,7 @@ export function summaryOf(s: LudoSettings, label: string) {
   for (const o of (GAME_OPTIONS as Record<string, OptionDef[]>)[s.game] ?? []) {
     const v = s.options[o.key];
     const c = o.choices.find((x) => x.value === v);
-    if (c && !(o.key === 'align' && s.options.grid !== 'grande')) parts.push(c.label);
+    if (c && !(o.when && s.options[o.when[0]] !== o.when[1]) && !(o.key === 'align' && s.options.grid !== 'grande')) parts.push(c.label);
   }
   if (s.mode === 'equipes') parts.push(TEAM_TALK[s.game] && s.teamChat ? `chat d’équipe · ${s.teamPlay === 'alterne' ? 'relais' : 'jeu libre'}` : 'sans chat d’équipe');
   parts.push(s.visibility === 'public' ? 'salon public' : 'salon privé');

@@ -245,7 +245,7 @@ CREATE TABLE IF NOT EXISTS daily_participations (
 CREATE TABLE IF NOT EXISTS ludo_rooms (
   code        TEXT PRIMARY KEY,
   room_uid    TEXT NOT NULL,              -- identifiant unique du salon (un code peut être réutilisé plus tard)
-  kind        TEXT NOT NULL,              -- ludo | soiree
+  kind        TEXT NOT NULL,              -- ludo | soiree | saladier | assassin | loupgarou | imposteur | pression | defi
   game        TEXT,
   status      TEXT NOT NULL,              -- lobby | playing | finished | closed
   visibility  TEXT,
@@ -314,3 +314,11 @@ CREATE TABLE IF NOT EXISTS rewards (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (name_key, source)
 );
+
+-- Parties solo en cours : reprises après une coupure, quelle que soit la copie du serveur qui répond
+CREATE TABLE IF NOT EXISTS solo_sessions (
+  id         TEXT PRIMARY KEY,
+  snapshot   JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS solo_sessions_at ON solo_sessions (updated_at);

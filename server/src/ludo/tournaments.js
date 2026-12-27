@@ -1,11 +1,14 @@
 import express from 'express';
 import { randomInt, randomUUID } from 'node:crypto';
+import * as bus from '../bus.js';
 import * as db from '../db.js';
 import { GameError, normalize } from '../game.js';
 import { recordMatch } from '../matches.js';
 import { ludoRooms } from '../registry.js';
 import { LUDO_ENGINES, LUDO_KEYS } from './index.js';
+import { playName } from '../identity.js';
 import { LudoRoom, ludoBus } from './room.js';
+import { ensureRoom } from './sync.js';
 
 /*
  * TOURNOIS PRIVÉS — un organisateur crée une compétition (jeu, format, nombre de places, date, accès libre ou sur invitation).
@@ -57,9 +60,23 @@ async function save(t) {
         [t.id, t.code, t.name, t.game, t.format, t.status, t.organizer.key, t.startsAt ? new Date(t.startsAt) : null, JSON.stringify(t), t.version],
       )
       .catch((err) => console.error('[tournois] sauvegarde', err.message));
+    bus.publish('tournoi', { id: t.id, version: t.version });
   }
   notify(t.code, publicView(t));
 }
+
+// Une autre instance a modifié un tournoi : on relit sa version
+bus.on('tournoi', async ({ id, version }) => {
+  try {
+    const { rows } = await db.query('SELECT data FROM tournaments WHERE id = $1', [id]);
+    const t = rows[0]?.data;
+    if (!t || (tournaments.get(t.code)?.version ?? 0) >= version) return;
+    tournaments.set(t.code, t);
+    notify(t.code, publicView(t));
+  } catch (err) {
+    console.error('[tournois] relecture', err.message);
+  }
+});
 
 export async function loadTournaments() {
   if (!db.enabled) return 0;
@@ -449,7 +466,7 @@ export function sweepTournaments(now = Date.now()) {
         if (m.status !== 'prete' || now - (m.openedAt ?? now) < NO_SHOW_MS) continue;
         const room = ludoRooms.get(m.roomCode);
         if (!room || room.phase !== 'lobby') continue;
-        const present = (id) => pid(t, id).keys.some((k) => (room.members.get(k)?.lastSeen ?? 0) > m.openedAt && room.members.get(k)?.sockets > 0);
+        const present = (id) => pid(t, id).keys.some((k) => (room.members.get(k)?.lastSeen ?? 0) > m.openedAt && room.online(room.members.get(k)));
         const pa = present(m.a);
         const pb = present(m.b);
         if (pa !== pb) {
@@ -556,7 +573,8 @@ router.post(
   '/tournois',
   express.json(),
   wrap(async (req, res) => {
-    const t = createTournament(req.body ?? {});
+    req.body = { ...(req.body ?? {}), organizer: await playName(req.user, req.body?.organizer) };
+    const t = createTournament(req.body);
     t.inviteSecret = randomUUID().slice(0, 8);
     if (req.body?.join !== false) {
       const p = register(t, { name: req.body.organizer, partner: req.body.partner, teamName: req.body.teamName, invite: t.inviteSecret });
@@ -582,7 +600,7 @@ router.post(
   express.json(),
   wrap(async (req, res) => {
     const t = find(req.params.code);
-    const p = register(t, req.body ?? {});
+    const p = register(t, { ...(req.body ?? {}), name: await playName(req.user, req.body?.name) });
     await save(t);
     res.json({ secret: p.secret, participantId: p.id, status: p.status });
   }),
@@ -592,13 +610,13 @@ router.post(
 router.post(
   '/tournois/:code/billet',
   express.json(),
-  wrap((req, res) => {
+  wrap(async (req, res) => {
     const t = find(req.params.code);
     const p = t.participants.find((x) => x.secret === req.body?.secret);
     if (!p) fail('Billet invalide : inscris-toi depuis ce navigateur.');
     const m = t.matches.find((x) => (x.a === p.id || x.b === p.id) && (x.status === 'prete' || x.status === 'en_cours') && x.roomCode);
     const code = req.body?.rematch && t.rematch ? t.rematch.roomCode : m?.roomCode;
-    const room = code && ludoRooms.get(code);
+    const room = code && (await ensureRoom(code));
     if (!room) fail('Pas de rencontre ouverte pour toi pour l’instant.');
     const who = normalize(req.body?.player) && p.keys.includes(normalize(req.body.player)) ? normalize(req.body.player) : p.keys[0];
     const member = room.members.get(who);

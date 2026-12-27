@@ -61,7 +61,7 @@ export interface GameState {
   phase: Phase;
   stage: 1 | 2;
   stageReason: string | null;
-  settings: { roundSeconds: number; pointsPerWord: number; maxCycles: number };
+  settings: { roundSeconds: number; pointsPerWord: number; maxCycles: number; wordsPerPlayer: number; stages: 1 | 2; teamCount: number };
   serverNow: number;
   adminName: string;
   members: Member[];
@@ -658,7 +658,7 @@ export interface PressionState {
 }
 
 /* ---------- Ludothèque (/j/CODE) ---------- */
-export type LudoGame = 'echecs' | 'dames' | 'puissance4' | 'bataille' | 'dominos' | 'backgammon' | 'chevaux' | 'scrabble' | 'couleurs' | 'rami' | 'rummikub' | 'dessin' | 'quiz';
+export type LudoGame = 'echecs' | 'dames' | 'puissance4' | 'morpion' | 'othello' | 'gomoku' | 'bataille' | 'dominos' | 'backgammon' | 'chevaux' | 'scrabble' | 'couleurs' | 'rami' | 'rummikub' | 'dessin' | 'quiz';
 export type LudoMode = 'duel' | 'equipes' | 'multi';
 export interface LudoSettings {
   game: LudoGame;
@@ -673,6 +673,7 @@ export interface LudoSettings {
   turnTime: number;
   absence: number;
   botLevel: 'facile' | 'moyen' | 'difficile';
+  spectators: boolean;
 }
 export interface LudoSeat {
   seat: number;
@@ -706,12 +707,14 @@ export interface LudoState {
   serverNow: number;
   startedAt: number | null;
   drawOffer: number | null;
-  results: { reason: string; draw: boolean; winners: string[]; winnerLabel: string | null; ranked: boolean; ranking: { key: string; name: string; rank: number; team: string | null; win: boolean; score?: number }[] } | null;
+  results: { reason: string; draw: boolean; winners: string[]; winnerLabel: string | null; ranked: boolean; tooShort?: boolean; ranking: { key: string; name: string; rank: number; team: string | null; win: boolean; score?: number }[] } | null;
   matchId: string | null;
   reactions: { id: string; at: number; name: string; emoji: string }[];
   teamTalk: boolean;
   log: { at: number; text: string }[];
   hasBots: boolean;
+  canHint: boolean;
+  series: { played: number; draws: number; wins: Record<string, number> } | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   board: any;
   chat: Record<string, ChatMsg[]>;

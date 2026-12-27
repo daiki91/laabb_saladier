@@ -20,6 +20,8 @@ export interface Prefs {
   hideDailyStats: boolean; // masquer les résultats des autres avant d'avoir joué le mot du jour
   reminder: boolean;
   reminderTime: string; // « 09:00 »
+  confirmMoves: boolean; // dames : valider chaque coup avant de le jouer
+  chatHidden: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -37,7 +39,12 @@ export const DEFAULT_PREFS: Prefs = {
   hideDailyStats: false,
   reminder: false,
   reminderTime: '09:00',
+  confirmMoves: false,
+  chatHidden: false,
 };
+
+/** Animations coupées par le joueur, ou par son appareil. */
+export const reducedMotion = () => prefs.animations === 'reduites' || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
 const KEY = 'comlaab:prefs';
 let prefs: Prefs = load();

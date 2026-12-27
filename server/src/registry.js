@@ -11,6 +11,12 @@ export const defiRooms = new Map();
 export const ludoRooms = new Map();
 export const soireeRooms = new Map();
 
+/** Les salons en mémoire, par genre. */
+export const ROOMS = { saladier: saladierRooms, assassin: assassinRooms, loupgarou: werewolfRooms, imposteur: imposterRooms, pression: pressionRooms, defi: defiRooms, ludo: ludoRooms, soiree: soireeRooms };
+const maps = Object.values(ROOMS);
+export const allRooms = () => maps.flatMap((m) => [...m.values()]);
+export const roomInMemory = (code) => maps.find((m) => m.has(code))?.get(code) ?? null;
+
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // sans 0/O, 1/I
 
 /** Codes encore réservés en base (salons sauvegardés non chargés) : chargés au démarrage. */
@@ -20,22 +26,8 @@ export function newCode() {
   let code;
   do {
     code = Array.from({ length: 5 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
-  } while (saladierRooms.has(code) || assassinRooms.has(code) || werewolfRooms.has(code) || imposterRooms.has(code) || pressionRooms.has(code) || defiRooms.has(code) || ludoRooms.has(code) || soireeRooms.has(code) || reservedCodes.has(code));
+  } while (roomInMemory(code) || reservedCodes.has(code));
   return code;
 }
 
 export const cleanCode = (code) => String(code ?? '').trim().toUpperCase();
-
-/** Quel jeu se cache derrière ce code ? */
-export function gameOfCode(code) {
-  const c = cleanCode(code);
-  if (saladierRooms.has(c)) return 'saladier';
-  if (assassinRooms.has(c)) return 'assassin';
-  if (werewolfRooms.has(c)) return 'loupgarou';
-  if (imposterRooms.has(c)) return 'imposteur';
-  if (pressionRooms.has(c)) return 'pression';
-  if (defiRooms.has(c)) return 'defi';
-  if (ludoRooms.has(c)) return 'ludo';
-  if (soireeRooms.has(c)) return 'soiree';
-  return null;
-}

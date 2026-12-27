@@ -1,14 +1,24 @@
 import express from 'express';
 import * as db from '../db.js';
+import { memberOfName } from '../identity.js';
 import { friendKeys } from '../matches.js';
 import { ludoRooms } from '../registry.js';
 import { LUDO_ENGINES, LUDO_KEYS } from './index.js';
 import { roomsOf } from './persist.js';
+import { ensureRoom, publicRooms } from './sync.js';
 
 /*
  * API de la ludothèque : salons publics ouverts, et classement ELO par jeu (duels classés uniquement,
  * jamais les parties contre l'IA). Ligues : Bronze < 1100 ≤ Argent < 1250 ≤ Or < 1400 ≤ Diamant.
  */
+
+/** Une ligne de la liste des parties publiques, quel que soit le jeu. */
+function listingOf(r) {
+  const more = { kind: r.kind, closed: Boolean(r.hall?.locked), approval: Boolean(r.hall?.approval) };
+  if (r.listing) return { ...r.listing(), ...more };
+  const inside = [...r.members.values()].filter((m) => m.role !== 'spectator');
+  return { ...more, code: r.code, name: r.name, game: r.kind === 'defi' ? r.settings.game : r.kind, mode: null, host: r.members.get(r.adminKey)?.name ?? '?', seats: r.capacity ?? r.settings.maxPlayers ?? null, taken: inside.length, locked: false, phase: r.phase === 'lobby' ? 'lobby' : 'playing', paused: false, spectators: r.members.size - inside.length };
+}
 
 export const router = express.Router();
 const START = 1000;
@@ -35,13 +45,13 @@ const wrap = (fn) => (req, res) =>
     res.status(500).json({ error: 'Erreur en lisant la base.' });
   });
 
-router.get('/ludo/rooms', (_req, res) => {
-  const rooms = [...ludoRooms.values()]
-    .filter((r) => r.settings.visibility === 'public' && r.sockets.size > 0)
-    .map((r) => r.listing())
-    .sort((a, b) => Number(a.phase !== 'lobby') - Number(b.phase !== 'lobby') || b.taken - a.taken);
-  res.json({ rooms: rooms.slice(0, 50) });
-});
+router.get(
+  '/ludo/rooms',
+  wrap(async (_req, res) => {
+    const list = (await publicRooms()).filter((r) => r.phase !== 'finished').map(listingOf).sort((a, b) => Number(a.phase !== 'lobby') - Number(b.phase !== 'lobby') || b.taken - a.taken);
+    res.json({ rooms: list.slice(0, 50) });
+  }),
+);
 
 /** Rejoue tous les duels classés d'un jeu, dans l'ordre, pour calculer l'ELO de chacun. */
 export async function ratings(game) {
@@ -116,7 +126,9 @@ router.get(
 router.get(
   '/ludo/mine',
   wrap(async (req, res) => {
-    const key = normalize(req.query.name);
+    // Un membre retrouve ses parties depuis n'importe quel appareil ; un pseudo tapé à la main ne suffit pas à lister celles d'un membre
+    const asked = normalize(req.query.name);
+    const key = req.user ? req.user.nameKey : (await memberOfName(asked)) ? '' : asked;
     const codes = String(req.query.codes ?? '')
       .split(',')
       .map((c) => c.trim().toUpperCase())
@@ -124,11 +136,12 @@ router.get(
       .slice(0, 40);
     const seen = new Map();
     const push = (room) => {
-      if (!room || seen.has(room.code)) return;
+      if (!room || room.kind !== 'ludo' || seen.has(room.code)) return;
       const me = room.members.get(key);
       const seat = me ? room.seatOf(key) : -1;
       seen.set(room.code, {
         ...room.listing(),
+        players: room.seats.filter(Boolean).map((k) => room.nameOf(k)),
         version: room.version,
         updatedAt: room.lastActivity,
         mySeat: seat,
@@ -137,9 +150,9 @@ router.get(
         meta: room.meta ? { tournament: room.meta.tournament ?? null, soiree: room.meta.soiree ?? null } : null,
       });
     };
-    for (const c of codes) push(ludoRooms.get(c));
+    for (const c of codes) push(await ensureRoom(c));
     if (key) {
-      for (const r of await roomsOf(key)) push(ludoRooms.get(r.code));
+      for (const r of await roomsOf(key)) push(await ensureRoom(r.code));
       for (const room of ludoRooms.values()) if (room.members.has(key)) push(room);
     }
     const order = { playing: 0, lobby: 1, finished: 2 };

@@ -26,9 +26,22 @@ const progress = await import('./progress.js');
 const { assassinRooms, werewolfRooms, imposterRooms } = await import('./registry.js');
 const voice = await import('./voice.js');
 const dictionary = await import('./dictionary.js');
+const bus = await import('./bus.js');
+const identity = await import('./identity.js');
+const social = await import('./social.js');
+const settings = await import('./settings.js');
+const catalog = await import('./catalog.js');
+const admin = await import('./admin.js');
+const mailer = await import('./mailer.js');
+const google = await import('./google.js');
 
 const PORT = Number(process.env.PORT) || 3001;
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.set({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'SAMEORIGIN' });
+  next();
+});
 
 app.get('/api/health', async (_req, res) => {
   let database = db.enabled ? 'configurée' : 'absente';
@@ -50,8 +63,14 @@ app.use('/api', (_req, res, next) => {
 
 // Configuration publique pour le navigateur (adresse de Neon Auth)
 app.get('/api/config', (_req, res) => {
-  res.json({ authUrl: auth.publicUrl, iceServers: voice.iceServers() });
+  res.json({ authUrl: auth.publicUrl, iceServers: voice.iceServers(), accounts: db.enabled, mail: mailer.enabled, google: google.enabled, ...settings.publicSettings() });
 });
+
+app.use('/api', identity.sameSite, express.json({ limit: '32kb' }), identity.attachUser);
+app.use('/api', identity.router);
+app.use('/api', social.router);
+app.use('/api', catalog.router);
+app.use('/api', admin.router);
 
 // Monitoring des parties + banque de mots déjà utilisés
 app.use('/api', monitoring.router);
@@ -122,9 +141,16 @@ if (existsSync(dist)) {
   });
 }
 
+// Corps illisible, trop gros… : une réponse claire plutôt qu'une page d'erreur
+app.use('/api', (err, _req, res, _next) => {
+  if (err.status && err.status < 500) return res.status(err.status).json({ error: 'Requête invalide.' });
+  console.error('[api]', err);
+  res.status(500).json({ error: 'Erreur serveur.' });
+});
+
 const server = http.createServer(app);
 const origins = process.env.CLIENT_ORIGIN?.split(',').map((s) => s.trim()).filter(Boolean);
-const io = new Server(server, { cors: { origin: origins?.length ? origins : true } });
+const io = new Server(server, { cors: { origin: origins?.length ? origins : true }, maxHttpBufferSize: 200_000 });
 
 console.log(auth.enabled ? `[auth] Neon Auth actif : ${auth.publicUrl}` : '[auth] Neon Auth non configuré : création de salon sans compte.');
 
@@ -133,9 +159,13 @@ console.log(auth.enabled ? `[auth] Neon Auth actif : ${auth.publicUrl}` : '[auth
 async function init() {
   await db.migrate();
   await loadPairHistory();
+  await settings.loadSettings();
+  await bus.start();
   await storage.check();
   dictionary.warmUp(); // ~1 s : dictionnaire français du Mot sous Pression
   await restorePersisted().catch((err) => console.error('[reprise] échec :', err.message));
+  identity.cleanup().catch((err) => console.error('[ménage]', err.message));
+  setInterval(() => identity.cleanup().catch(() => {}), 6 * 3600_000).unref();
   console.log('[serveur] prêt.');
 }
 let loading = null;
