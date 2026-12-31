@@ -10,21 +10,30 @@ import type { VoicePeer, VoiceState } from './types';
  *  - on ne se connecte qu'aux pairs que le serveur nous donne ;
  *  - notre micro est coupé quand le serveur dit `canSpeak: false` ;
  *  - l'audio d'un pair que le serveur a rendu muet est coupé chez nous aussi.
- * Négociation « perfect negotiation » (W3C) : robuste aux offres croisées et aux reconnexions.
+ * Négociation : un seul des deux pairs propose (le plus petit identifiant), l'autre répond. Des offres croisées
+ * laissaient Chrome sans candidat réseau après l'annulation de l'une d'elles : « connexion… » sans fin, surtout quand
+ * les joueurs sont reliés à deux instances du serveur. Un message perdu est rattrapé par `hello` et par la relance.
  */
 
 interface Peer {
   id: string;
   pc: RTCPeerConnection;
-  polite: boolean;
-  makingOffer: boolean;
-  ignoreOffer: boolean;
+  caller: boolean; // c'est nous qui proposons
+  queue: Promise<void>; // messages de ce pair, traités un par un
+  pending: RTCIceCandidateInit[]; // candidats arrivés avant la description
   audio: HTMLAudioElement;
   analyser: AnalyserNode | null;
   state: RTCPeerConnectionState;
   playbackBlocked: boolean;
-  failTimer?: number;
+  retryTimer?: number;
 }
+
+interface Signal {
+  description?: RTCSessionDescriptionInit;
+  candidate?: RTCIceCandidateInit;
+  hello?: boolean; // « je suis prêt, envoie-moi ton offre »
+}
+const RETRY = 8000;
 
 export interface VoiceSnapshot {
   state: VoiceState;
@@ -79,8 +88,8 @@ class VoiceEngine {
       this.roster = r.names ?? [];
       this.emit();
     });
-    socket.on('voice:signal', (m: { from: string; data: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit } }) => {
-      this.onSignal(m.from, m.data).catch((err) => console.warn('[vocal]', err));
+    socket.on('voice:signal', (m: { from: string; data: Signal }) => {
+      this.onSignal(m.from, m.data);
     });
     // Reconnexion automatique : le serveur a oublié ce socket, on rejoint à nouveau dès que le salon est retrouvé.
     socket.on('disconnect', () => {
@@ -309,12 +318,8 @@ class VoiceEngine {
     audio.autoplay = true;
     audio.setAttribute('playsinline', '');
     this.container().appendChild(audio);
-    const peer: Peer = { id: info.id, pc, polite: myId > info.id, makingOffer: false, ignoreOffer: false, audio, analyser: null, state: pc.connectionState, playbackBlocked: false };
+    const peer: Peer = { id: info.id, pc, caller: myId < info.id, queue: Promise.resolve(), pending: [], audio, analyser: null, state: pc.connectionState, playbackBlocked: false };
     this.peers.set(info.id, peer);
-
-    const track = this.local?.getAudioTracks()[0];
-    if (track && this.local) pc.addTrack(track, this.local);
-    else pc.addTransceiver('audio', { direction: 'recvonly' });
 
     pc.ontrack = (e) => {
       const stream = e.streams[0] ?? new MediaStream([e.track]);
@@ -335,66 +340,102 @@ class VoiceEngine {
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) this.send(info.id, { candidate: candidate.toJSON() });
     };
-    pc.onnegotiationneeded = async () => {
-      try {
-        peer.makingOffer = true;
-        await pc.setLocalDescription();
-        if (pc.localDescription) this.send(info.id, { description: pc.localDescription.toJSON() });
-      } catch (err) {
-        console.warn('[vocal] offre', err);
-      } finally {
-        peer.makingOffer = false;
-      }
-    };
     pc.onconnectionstatechange = () => {
       peer.state = pc.connectionState;
-      window.clearTimeout(peer.failTimer);
-      if (pc.connectionState === 'failed') pc.restartIce();
-      if (pc.connectionState === 'disconnected') {
-        // Coupure réseau passagère : on relance la recherche de chemin si ça ne revient pas tout seul
-        peer.failTimer = window.setTimeout(() => pc.connectionState === 'disconnected' && pc.restartIce(), 4000);
-      }
+      if (pc.connectionState === 'connected') window.clearTimeout(peer.retryTimer);
+      else if (pc.connectionState === 'failed') this.negotiate(peer, true);
+      // Coupure réseau passagère : on relance la recherche de chemin si ça ne revient pas tout seul
+      else if (pc.connectionState === 'disconnected') this.retryLater(peer, 4000);
       this.emit();
     };
+    this.negotiate(peer);
   }
 
-  private async onSignal(from: string, data: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }) {
+  /** Le pair qui propose envoie son offre ; l'autre la demande. Relancé tant que la connexion n'est pas établie. */
+  private negotiate(peer: Peer, restart = false) {
+    this.retryLater(peer);
+    if (!peer.caller) return this.send(peer.id, { hello: true });
+    this.enqueue(peer, async () => {
+      const { pc } = peer;
+      if (!pc.getTransceivers().length) {
+        const track = this.local?.getAudioTracks()[0];
+        if (track && this.local) pc.addTrack(track, this.local);
+        else pc.addTransceiver('audio', { direction: 'recvonly' });
+      }
+      await pc.setLocalDescription(await pc.createOffer({ iceRestart: restart }));
+      this.sendDescription(peer);
+    });
+  }
+
+  private retryLater(peer: Peer, delay = RETRY) {
+    window.clearTimeout(peer.retryTimer);
+    peer.retryTimer = window.setTimeout(() => {
+      if (peer.pc.connectionState !== 'connected') this.negotiate(peer, true);
+    }, delay);
+  }
+
+  private enqueue(peer: Peer, job: () => Promise<void>) {
+    peer.queue = peer.queue.then(async () => {
+      if (this.peers.get(peer.id) === peer) await job();
+    }).catch((err) => console.warn('[vocal]', err));
+  }
+
+  private sendDescription(peer: Peer) {
+    if (peer.pc.localDescription) this.send(peer.id, { description: peer.pc.localDescription.toJSON() });
+  }
+
+  private onSignal(from: string, data: Signal) {
     if (!this.wanted || !data) return;
-    let peer = this.peers.get(from);
-    if (!peer) {
+    if (!this.peers.has(from)) {
       const info = this.peerInfo(from);
-      if (!info) return; // pas (encore) dans notre canal selon le serveur
+      if (!info) return; // pas (encore) dans notre canal selon le serveur : on demandera l'offre en l'apprenant
       this.createPeer(info);
-      peer = this.peers.get(from)!;
     }
+    const peer = this.peers.get(from)!;
+    this.enqueue(peer, () => this.handle(peer, data));
+  }
+
+  private async handle(peer: Peer, { description, candidate, hello }: Signal) {
     const { pc } = peer;
-    if (data.description) {
-      const collision = data.description.type === 'offer' && (peer.makingOffer || pc.signalingState !== 'stable');
-      peer.ignoreOffer = !peer.polite && collision;
-      if (peer.ignoreOffer) return;
-      await pc.setRemoteDescription(data.description);
-      if (data.description.type === 'offer') {
+    if (hello) {
+      if (!peer.caller || pc.connectionState === 'connected') return;
+      // Offre sans réponse : elle a pu se perdre, on la renvoie avec les candidats déjà trouvés
+      if (pc.signalingState === 'have-local-offer') this.sendDescription(peer);
+      else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') this.negotiate(peer, true);
+    } else if (description) {
+      // Une offre va toujours dans le même sens ; une réponse en double est ignorée
+      if (peer.caller ? description.type !== 'answer' || pc.signalingState !== 'have-local-offer' : description.type !== 'offer') return;
+      await pc.setRemoteDescription(description);
+      if (!peer.caller) {
+        const track = this.local?.getAudioTracks()[0];
+        if (track && this.local && !pc.getSenders().some((s) => s.track)) pc.addTrack(track, this.local);
         await pc.setLocalDescription();
-        if (pc.localDescription) this.send(from, { description: pc.localDescription.toJSON() });
+        this.sendDescription(peer);
       }
-    } else if (data.candidate) {
-      try {
-        await pc.addIceCandidate(data.candidate);
-      } catch (err) {
-        if (!peer.ignoreOffer) console.warn('[vocal] ICE', err);
-      }
+      for (const c of peer.pending.splice(0)) await this.addCandidate(pc, c);
+    } else if (candidate) {
+      if (pc.remoteDescription) await this.addCandidate(pc, candidate);
+      else peer.pending.push(candidate);
     }
   }
 
-  private send(to: string, data: unknown) {
+  private async addCandidate(pc: RTCPeerConnection, candidate: RTCIceCandidateInit) {
+    try {
+      await pc.addIceCandidate(candidate);
+    } catch (err) {
+      console.warn('[vocal] ICE', err); // candidat d'une tentative précédente
+    }
+  }
+
+  private send(to: string, data: Signal) {
     socket.emit('voice:signal', { to, data });
   }
 
   private closePeer(id: string) {
     const peer = this.peers.get(id);
     if (!peer) return;
-    window.clearTimeout(peer.failTimer);
-    peer.pc.ontrack = peer.pc.onicecandidate = peer.pc.onnegotiationneeded = peer.pc.onconnectionstatechange = null;
+    window.clearTimeout(peer.retryTimer);
+    peer.pc.ontrack = peer.pc.onicecandidate = peer.pc.onconnectionstatechange = null;
     peer.pc.close();
     peer.audio.srcObject = null;
     peer.audio.remove();
